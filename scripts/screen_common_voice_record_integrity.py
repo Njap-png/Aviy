@@ -48,9 +48,8 @@ def find_revision(value: object) -> set[str]:
     found: set[str] = set()
     if isinstance(value, Mapping):
         for key, child in value.items():
-            if key in ("source_revision", "revision", "commit"):
-                if isinstance(child, str):
-                    found.add(child)
+            if key in ("source_revision", "revision", "commit") and isinstance(child, str):
+                found.add(child)
             found.update(find_revision(child))
     elif isinstance(value, list):
         for child in value:
