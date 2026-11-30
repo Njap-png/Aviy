@@ -213,7 +213,7 @@ def train_steps(
             raise TypeError(f"Batch {index} tensors must use torch.long")
         if inputs.ndim != 2 or targets.shape != inputs.shape or inputs.numel() == 0:
             raise ValueError(f"Batch {index} must have matching non-empty [batch, sequence] shapes")
-        if torch.any(inputs < 0) or torch.any(targets < 0):
+        if torch.any(inputs < 0) or torch.any((targets < 0) & (targets != -100)):
             raise ValueError(f"Batch {index} contains negative token IDs")
 
     start_step = 0

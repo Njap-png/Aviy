@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from pathlib import Path
-from typing import overload
+from typing import Protocol, cast, overload
 
 import torch
 from torch import Tensor
@@ -25,6 +25,12 @@ from aviy.training.engine import train_steps
 def _is_english(language: str) -> bool:
     normalized = language.strip().lower().replace("_", "-")
     return normalized in {"en", "eng", "english"} or normalized.startswith("en-")
+
+
+class _TextRecord(Protocol):
+    """Structural interface for records consumed by the pretraining batcher."""
+
+    text: str
 
 
 class _PretrainingBatches(Sequence[tuple[Tensor, Tensor]]):
@@ -104,7 +110,7 @@ class _PretrainingBatches(Sequence[tuple[Tensor, Tensor]]):
         sequences: list[tuple[list[int], list[int]]] = []
         for record_index, offset in selected_windows:
             if record_index not in encoded_records:
-                record_text = getattr(self.records[record_index], "text")
+                record_text = cast(_TextRecord, self.records[record_index]).text
                 encoded_records[record_index] = self.tokenizer.encode(
                     record_text
                 )

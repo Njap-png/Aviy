@@ -1,0 +1,27 @@
+{
+  "fixture_id": "the-verdict-test-only-v1",
+  "purpose": [
+    "test text fixture loading",
+    "test byte-level tokenization and decoding",
+    "test document-window preparation"
+  ],
+  "test_only": true,
+  "production_eligible": false,
+  "tokenizer_training_authorized": false,
+  "base_pretraining_authorized": false,
+  "instruction_tuning_authorized": false,
+  "training_authorized": false,
+  "source_id": "the-verdict-pilot",
+  "source_file": "data/corpus_pilots/the_verdict/the-verdict.txt",
+  "source_manifest": "data/corpus_pilots/the_verdict/source_manifest.json",
+  "rights_review": "data/corpus_pilots/the_verdict/rights_review.json",
+  "source_repository": "https://github.com/rasbt/LLMs-from-scratch",
+  "source_revision": "f03d8e8feab1afdd9ac303e3e5c4a9d0dd6397ee",
+  "pinned_source_url": "https://raw.githubusercontent.com/rasbt/LLMs-from-scratch/f03d8e8feab1afdd9ac303e3e5c4a9d0dd6397ee/ch02/01_main-chapter-code/the-verdict.txt",
+  "source_sha256": "2ec50966e77f225e67eb0a1f4c52413f9759cdb6b24314a6ae3497f4b58f163a",
+  "fixture_sha256": "2ec50966e77f225e67eb0a1f4c52413f9759cdb6b24314a6ae3497f4b58f163a",
+  "byte_count": 20480,
+  "encoding": "UTF-8",
+  "training_performed": false,
+  "governance_note": "Test fixture only. This copy does not establish rights clearance, production source registration, tokenizer-training approval, or Base-pretraining approval."
+}

@@ -1,6 +1,7 @@
 """Synthetic-only tests for governed Aviy Base pretraining."""
 
 from datetime import UTC, datetime
+from itertools import pairwise
 
 import pytest
 import torch
@@ -213,7 +214,7 @@ def test_document_windows_cover_all_next_token_pairs():
 
     for record_index, text in enumerate(texts):
         token_ids = tokenizer.encode(text)
-        expected_pairs = list(zip(token_ids[:-1], token_ids[1:]))
+        expected_pairs = list(pairwise(token_ids))
         observed_pairs = []
 
         for window_index, (selected_record, offset) in enumerate(
