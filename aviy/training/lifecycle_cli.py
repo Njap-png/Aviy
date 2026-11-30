@@ -13,9 +13,9 @@ lifecycle_app = typer.Typer(
 
 @lifecycle_app.command("initialize")
 def initialize(
-    output: Path = typer.Option(..., "--output"),
+    output: Path = typer.Option(..., "--output"),  # noqa: B008
     seed: int = typer.Option(42, "--seed", min=0),
-    model_config_path: Path | None = typer.Option(
+    model_config_path: Path | None = typer.Option(  # noqa: B008
         None, "--model-config", exists=True, dir_okay=False
     ),
 ) -> None:

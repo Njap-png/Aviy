@@ -7,12 +7,11 @@ import random
 import tempfile
 from dataclasses import asdict, is_dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import torch
 from torch import nn
-
 
 FORMAT = "aviy-random-initialization-v1"
 
@@ -32,7 +31,7 @@ def _configuration(model: nn.Module) -> dict[str, Any]:
     config = getattr(model, "config", None)
     if config is None or not is_dataclass(config):
         raise TypeError("Model must expose a dataclass configuration")
-    result = asdict(config)
+    result = asdict(cast(Any, config))
     if result.get("pretrained_weights") is not False:
         raise ValueError("Aviy initialization requires pretrained_weights=False")
     return result
