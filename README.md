@@ -33,6 +33,8 @@ No pretrained weights may initialize Aviy Base.
 
 ## Engineering documentation
 
+- [Base model initialization](docs/BASE_MODEL_INITIALIZATION.md)
+
 - [Engineering Standards](docs/ENGINEERING_STANDARDS.md)
 - [Core Contracts](docs/CORE_CONTRACTS.md)
 - [Architecture](ARCHITECTURE.md)

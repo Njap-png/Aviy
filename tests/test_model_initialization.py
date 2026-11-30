@@ -81,3 +81,73 @@ def test_pretrained_weights_are_rejected(tmp_path: Path) -> None:
     model = TinyModel(TinyConfig(pretrained_weights=True))
     with pytest.raises(ValueError, match="pretrained_weights"):
         save_random_initialization(model, tmp_path / "bad.pt", 1)
+
+def test_training_preserves_loaded_initialization(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import aviy.training.engine as training_engine
+
+    class TinyLanguageModel(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.config = TinyConfig()
+            self.embedding = nn.Embedding(8, 4)
+            self.projection = nn.Linear(4, 8)
+
+        def forward(self, tokens: torch.Tensor) -> torch.Tensor:
+            return self.projection(self.embedding(tokens))
+
+    seed_model_initialization(13)
+    source = TinyLanguageModel()
+    artifact = tmp_path / "training-initialization.pt"
+    save_random_initialization(source, artifact, 13)
+
+    seed_model_initialization(99)
+    target = TinyLanguageModel()
+    loaded_seed = load_random_initialization(target, artifact)
+    assert loaded_seed == 13
+
+    expected_state = {
+        key: value.detach().clone()
+        for key, value in target.state_dict().items()
+    }
+
+    original_set_seed = training_engine.set_seed
+    observed_seed = False
+
+    def verify_initialization_survives_seed_reset(seed: int) -> None:
+        nonlocal observed_seed
+        for key, value in target.state_dict().items():
+            assert torch.equal(value, expected_state[key]), (
+                f"Training changed initialized parameter before the first "
+                f"optimizer update: {key}"
+            )
+        observed_seed = True
+        original_set_seed(seed)
+
+    monkeypatch.setattr(
+        training_engine,
+        "set_seed",
+        verify_initialization_survives_seed_reset,
+    )
+
+    inputs = torch.tensor([[1, 2]], dtype=torch.long)
+    targets = torch.tensor([[2, 3]], dtype=torch.long)
+
+    report = training_engine.train_steps(
+        target,
+        [(inputs, targets)],
+        steps=1,
+        device_name="cpu",
+        seed=42,
+        precision="fp32",
+    )
+
+    assert observed_seed
+    assert report["steps"] == 1
+    assert report["global_step"] == 1
+    assert report["seed"] == 42
+    losses = report["losses"]
+    assert isinstance(losses, list)
+    assert len(losses) == 1
