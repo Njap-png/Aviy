@@ -3,11 +3,10 @@
 import hashlib
 import json
 import re
-import sys
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data/corpus_pilots/common_voice_en_cc0_f14632113254"
@@ -30,7 +29,7 @@ CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 WORD_RE = re.compile(r"\b[\w'-]+\b", re.UNICODE)
 
 
-def fail(message: str) -> None:
+def fail(message: str) -> NoReturn:
     raise SystemExit(f"FAIL: {message}")
 
 
@@ -43,9 +42,6 @@ def main() -> None:
     for required in (CANDIDATE, LICENSE, INVESTIGATION):
         if not required.exists():
             fail(f"Required input missing: {required}")
-
-    if REPORT.exists() or DOC.exists():
-        fail("Refusing to overwrite an existing screening report or audit document.")
 
     license_bytes = LICENSE.read_bytes()
     license_text = license_bytes.decode("utf-8", errors="replace")
@@ -210,7 +206,7 @@ def main() -> None:
 
     report: dict[str, Any] = {
         "schema": "aviy-common-voice-automated-screening-v1",
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": datetime.now(UTC).isoformat(),
         "source_revision": EXPECTED_REVISION,
         "source_file": "server/data/en/sentence-collector.txt",
         "license": {
