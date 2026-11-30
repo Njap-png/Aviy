@@ -6,10 +6,12 @@ import uvicorn
 
 from aviy.corpus_governance.cli import corpus_app
 from aviy.data_ingestion.cli import ingestion_app
+from aviy.training.lifecycle_cli import lifecycle_app
 
 app = typer.Typer(name="aviy", help="Aviy local intelligence platform.")
 app.add_typer(corpus_app, name="corpus")
 app.add_typer(ingestion_app, name="ingest")
+app.add_typer(lifecycle_app, name="model")
 DEFAULT_PROJECT_ROOT = Path.cwd()
 ROOT_OPTION = typer.Option(DEFAULT_PROJECT_ROOT, "--root")
 
@@ -83,6 +85,8 @@ def pretrain(
     precision: str = typer.Option("auto", "--precision"),
     seed: int = typer.Option(42, "--seed", min=0),
     model_config_path: Path | None = typer.Option(None, "--model-config", exists=True, dir_okay=False),  # noqa: B008
+    initialization_path: Path | None = typer.Option(None, "--initialization", exists=True, dir_okay=False),  # noqa: B008
+    resume_from: Path | None = typer.Option(None, "--resume-from", exists=True, dir_okay=False),  # noqa: B008
 ):
     """Run explicitly authorized base pretraining on a prepared dataset."""
     import json
@@ -93,6 +97,7 @@ def pretrain(
     from aviy.tokenizer.bpe import ByteBPETokenizer
     from aviy.training.authorization import TrainingAuthorization
     from aviy.training.engine import write_training_report
+    from aviy.training.initialization import load_random_initialization
     from aviy.training.pretraining import pretrain_base_model
 
     try:
@@ -127,6 +132,10 @@ def pretrain(
                 raise ValueError("Model configuration must be a JSON object")
         config = BaseModelConfig(**config_data)
         model = AviyBaseLM(config)
+        if initialization_path is not None and resume_from is not None:
+            raise ValueError("Use --initialization or --resume-from, not both")
+        if initialization_path is not None:
+            load_random_initialization(model, initialization_path)
         tokenizer = ByteBPETokenizer.load(tokenizer_path)
 
         result = pretrain_base_model(
@@ -141,6 +150,7 @@ def pretrain(
             seed=seed,
             checkpoint_path=checkpoint,
             authorization=authorization,
+            resume_from_checkpoint=resume_from,
         )
         write_training_report(result, report_path)
         typer.echo(json.dumps(result, indent=2, ensure_ascii=False))
