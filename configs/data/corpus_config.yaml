@@ -1,0 +1,95 @@
+# Aviy Original Corpus configuration
+# Draft architecture only. No source or record is approved by this file.
+
+corpus:
+  name: aviy_original_corpus
+  version: "0.1.0-draft"
+  status: architecture_only
+  training_authorized: false
+  tokenizer_training_authorized: false
+
+languages:
+  primary:
+    - en
+  script_targets:
+    en: Latn
+    swh: Latn
+  require_language_review: true
+
+content_targets:
+  measurement: eligible_training_tokens
+  proportions:
+    general_english: 0.40
+    mathematics_physics: 0.20
+    programming_computer_science: 0.20
+    defensive_cybersecurity: 0.15
+    other_sciences: 0.05
+  targets_are_mandatory: false
+
+categories:
+  - general_english
+  - mathematics
+  - physics
+  - programming
+  - computer_science
+  - defensive_cybersecurity
+  - other_sciences
+
+source_policy:
+  require_source_provenance: true
+  require_license_review: true
+  require_attribution_review: true
+  unresolved_rights_action: quarantine
+  permit_unverified_web_content: false
+  permit_unreviewed_synthetic_content: false
+
+privacy:
+  enabled: true
+  quarantine_on_possible_personal_information: true
+  reject_credentials_and_secrets: true
+  human_review_required: true
+  include_sensitive_text_in_reports: false
+
+quality:
+  require_nonempty_text: true
+  require_language_validation: true
+  require_duplicate_check: true
+  require_boilerplate_check: true
+  require_source_traceability: true
+  require_human_review_when_flagged: true
+  automated_score_is_sufficient_for_approval: false
+
+splits:
+  train:
+    enabled: true
+  validation:
+    enabled: true
+  test:
+    enabled: true
+    reserved_for_final_evaluation: true
+    training_allowed: false
+    model_selection_allowed: false
+  group_related_documents: true
+  prevent_duplicate_split_leakage: true
+  deterministic_assignment: true
+
+tokenizer:
+  production_training_authorized: false
+  source_manifest: null
+  require_approved_training_records: true
+  measure:
+    - vocabulary_coverage
+    - token_fertility_by_language
+    - round_trip_behavior
+    - encoding_decoding_correctness
+
+training:
+  pretraining_authorized: false
+  require_approved_release: true
+  require_manifest_hashes: true
+
+reports:
+  include_source_text: false
+  include_sensitive_values: false
+  include_record_identifiers: true
+  include_hashes: true
