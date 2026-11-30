@@ -1,129 +1,106 @@
-﻿# Aviy Pretraining Corpus Plan
+# Aviy Pretraining Corpus Plan
 
-**Status:** Draft — source selection and licensing approval pending  
-**Purpose:** Define a traceable, manageable, multilingual corpus for Aviy base-model pretraining and separate specialist training stages.
+**Status:** Draft ? source selection and licensing approval pending
+
+**Purpose:** Define a traceable, manageable English-only initial corpus for Aviy Base pretraining, while keeping specialist and instruction-tuning stages separate.
 
 ## 1. Project principles
 
-- Use openly accessible datasets and documentation where their terms permit the intended use.
-- Do not assume that a dataset being downloadable means every underlying record is unrestricted.
-- Preserve the original source, dataset revision, record identifier, source URL when available, license information, and retrieval metadata.
-- Never silently combine datasets intended for different training purposes.
-- Do not train on source evaluation/test splits.
-- Apply Aviy's own deterministic train, validation, and test splitting after source selection and governance checks.
-- Run privacy, quality, provenance, duplication, and contamination checks before training.
-- Keep dataset manifests, attribution, hashes, and processing reports.
-- Do not begin large downloads or training until the corpus has passed the project governance checks.
+- Use only sources whose terms permit the intended use.
+- Do not assume that public download availability establishes rights to every underlying record.
+- Preserve source identity, immutable revision, record identifiers, provenance, license evidence, and processing history.
+- Keep Base pretraining, specialist data, instruction tuning, and evaluation datasets separate.
+- Do not train on provider evaluation/test splits.
+- Apply deterministic Aviy splits only after source eligibility and governance checks.
+- Run privacy, quality, provenance, duplication, and contamination checks.
+- Preserve manifests, attribution, hashes, and audit reports.
+- Do not begin tokenizer training or model training without explicit authorization.
 
 ## 2. Initial candidate sources
 
-### 2.1 General English — FineWeb
+### 2.1 General English ? FineWeb
 
 - Dataset: HuggingFaceFW/fineweb
 - Project page: https://huggingface.co/datasets/HuggingFaceFW/fineweb
 - Intended role: General English language pretraining.
 - Stated dataset license: ODC-BY 1.0.
-- Additional condition: Common Crawl terms and underlying content rights must be reviewed.
-- Selection: Candidate for a bounded, version-pinned sample.
-- Before use:
-  - Resolve and record an immutable dataset revision.
-  - Confirm the selected configuration and split.
-  - Inspect a small sample for quality, language, privacy, and harmful content.
-  - Record attribution and source metadata.
-  - Confirm the intended use is compatible with applicable terms.
+- Additional concern: Common Crawl terms and underlying content rights require review.
+- Status: Candidate only; current source eligibility decision is `HOLD_NOT_APPROVED`.
+- A bounded inspection sample has been technically checked, but technical integrity does not establish legal rights or production eligibility.
+- Required before approval: immutable revision, exact configuration and split, rights and attribution review, privacy and quality assessment, provenance, and explicit human approval.
 
-### 2.2 General Swahili — FineWeb-2
+### 2.2 Swahili ? deferred
 
 - Dataset: HuggingFaceFW/fineweb-2
 - Project page: https://huggingface.co/datasets/HuggingFaceFW/fineweb-2
-- Intended role: Multilingual pretraining, with Swahili as an initial priority.
-- Stated dataset license: ODC-BY 1.0.
-- Additional condition: Common Crawl terms and underlying content rights must be reviewed.
-- Selection: Candidate for a bounded Swahili-only sample.
-- Before use:
-  - Resolve and record an immutable dataset revision.
-  - Identify the exact Swahili language/script configuration.
-  - Confirm the selected split and filtering variant.
-  - Do not use the dataset's source test split for training.
-  - Inspect actual records for language accuracy, quality, privacy, and duplication.
-  - Record attribution and source metadata.
-- Note: A dataset containing many languages does not guarantee equal quality or sufficient coverage for every language.
+- Status: Deferred and excluded from the current English-only corpus scope.
+- Existing Swahili inspection material is historical research evidence only.
+- Do not include Swahili records in the current tokenizer-training or Base-training corpus.
+- Any future multilingual expansion requires a separate project decision, source-rights review, quality assessment, and explicit authorization.
 
-### 2.3 Mathematics — OpenWebMath
+### 2.3 Mathematics ? OpenWebMath
 
 - Dataset: OpenWebMath
 - Project page: https://huggingface.co/datasets/open-web-math/open-web-math
-- Intended role: A separate mathematics-focused pretraining mixture.
+- Intended role: A separately identified mathematics-focused source.
 - Stated dataset license: ODC-BY 1.0.
-- Additional condition: Common Crawl terms and underlying content rights must be reviewed.
-- Selection: Candidate for a small, quality-inspected sample.
-- Before use:
-  - Resolve and record an immutable revision.
-  - Inspect mathematical correctness, formatting, and LaTeX quality.
-  - Remove malformed, duplicated, or unusable records.
-  - Keep its records identifiable as mathematics data.
+- Status: Candidate only; rights, provenance, attribution, quality, and source revision must be reviewed before use.
+- Preserve mathematics records as a distinct content category.
 
-### 2.4 Defensive cybersecurity — OWASP Cheat Sheet Series
+### 2.4 Defensive cybersecurity ? OWASP Cheat Sheet Series
 
 - Project: OWASP Cheat Sheet Series
 - Project page: https://cheatsheetseries.owasp.org/
 - Source repository: https://github.com/OWASP/CheatSheetSeries
-- Intended role: A small curated defensive-security knowledge collection.
 - Stated project license: CC BY-SA 4.0.
-- Selection: Conditional candidate; do not ingest until attribution and share-alike implications have been reviewed.
-- Before use:
-  - Pin the exact repository revision.
-  - Preserve individual document titles, URLs, authorship information when available, and license notices.
-  - Exclude material outside the approved defensive-security scope.
-  - Keep the source separate from general web-text pretraining.
-  - Review redistribution and adaptation obligations before publishing derived material.
+- Status: Conditional candidate.
+- Pin the exact revision and preserve document titles, URLs, authorship, and license notices.
+- Review attribution, share-alike, redistribution, and adaptation obligations before use.
+- Restrict material to approved defensive-security content.
 
-### 2.5 Programming and code
+### 2.5 Programming and code ? deferred
 
-- Candidate: The Stack v2.
+- Candidate: The Stack v2
 - Project page: https://huggingface.co/datasets/bigcode/the-stack-v2
 - Status: Deferred.
-- Reason: Access conditions, per-file licensing, attribution requirements, opt-out handling, and scale make it unsuitable for the first small corpus.
-- Do not download or use it until a practical per-file license and removal-management process exists.
-- Investigate smaller documentation or code sources individually before adding them.
+- Do not ingest until per-file licensing, attribution, opt-out handling, and removal management can be enforced.
 
-### 2.6 Instruction-following — Dolly 15K
+### 2.6 Instruction tuning ? Dolly 15K
 
 - Dataset: databricks/databricks-dolly-15k
 - Project page: https://huggingface.co/datasets/databricks/databricks-dolly-15k
-- Intended role: A separate supervised instruction-tuning stage, not general base pretraining.
+- Intended role: Separate supervised instruction-tuning stage, never general Base pretraining.
 - Stated license: CC BY-SA 3.0.
-- Use only the already audited clean prepared version after confirming its exact source revision, hashes, attribution, and share-alike implications.
-- Do not use the failed privacy-audit version.
-- Do not train directly from the raw source export.
-- Do not merge Dolly records into the general-language corpus.
+- Current readiness assessment is not approval. Provenance, split, rights, privacy, and approval gaps remain unresolved.
+- Do not use the raw source export or begin Dolly training.
+- Reconcile prepared-data discrepancies, establish rights and attribution, and obtain explicit SFT authorization before reconsideration.
 
-## 3. Initial language priorities
+## 3. Initial language scope
 
-1. English — primary general-language source.
-2. Swahili — priority multilingual source.
-3. Other languages — defer until source quality, representation, and licensing are evaluated.
-
-Do not claim multilingual competence based only on dataset language counts. Measure actual language distribution and quality.
+- English is the only language in the current initial corpus scope.
+- Swahili and all other languages are deferred and are not authorized by this plan.
+- Any future language expansion requires a revised configuration, source review, quality assessment, and explicit approval.
+- The tokenizer architecture may remain multilingual-ready; this does not authorize multilingual data ingestion or training.
+- Do not claim language competence based only on dataset language counts. Measure actual language distribution and quality.
 
 ## 4. Initial pilot limits
 
-These are proposed upper bounds for the first inspection and preparation experiment, not commitments to download the full datasets.
+These are proposed ceilings for bounded inspection, not download or training authorization.
 
 | Source | Initial pilot ceiling |
 |---|---:|
 | FineWeb English | 500 MB |
-| FineWeb-2 Swahili | 250 MB |
+| FineWeb-2 Swahili | 0 MB ? deferred |
 | OpenWebMath | 250 MB |
 | OWASP curated documents | 25 MB |
-| The Stack v2 | 0 MB — deferred |
-| Dolly | Existing prepared data only |
+| The Stack v2 | 0 MB ? deferred |
+| Dolly | Existing prepared data only; not currently approved |
 
-The first stage should use smaller inspection samples before approaching these ceilings. Actual downloads must be bounded and measured. Do not download an entire dataset or an unbounded stream.
+Begin with smaller inspection samples. Measure and bound all downloads. Do not download entire datasets or run unbounded streams.
 
 ## 5. Dataset governance requirements
 
-Every accepted record must have, where available:
+Every accepted record must preserve, where available:
 
 - Dataset name and immutable revision.
 - Source record identifier.
@@ -137,70 +114,77 @@ Every accepted record must have, where available:
 - Duplicate-screening result.
 - Final Aviy split assignment.
 
-A dataset-level license label alone is not sufficient when underlying records have different or unknown rights.
+A dataset-level license label is insufficient when underlying records have different or unknown rights.
 
-Records with missing or ambiguous provenance, unacceptable privacy risks, or unresolved usage rights must be rejected or quarantined rather than silently approved.
+Records with missing or ambiguous provenance, unresolved usage rights, or unacceptable privacy risks must be rejected or quarantined.
 
 ## 6. Split and contamination policy
 
 - Preserve source-provided split information.
 - Never use a provider's test split for training.
-- Create deterministic Aviy train, validation, and test splits from eligible source records.
+- Create deterministic Aviy train, validation, and test splits only from eligible records.
 - Prevent near-duplicate documents from leaking across splits.
 - Keep held-out evaluation material separate from training.
 - Record random seeds and split manifests.
-- Do not tune the model against the final test set.
+- Do not tune against the final test set.
 
 ## 7. Training-stage separation
 
 | Stage | Data |
 |---|---|
-| Base pretraining | Approved general-language corpus |
-| Multilingual augmentation | Approved language-specific corpus |
-| Mathematics specialization | Approved mathematics corpus |
-| Defensive cybersecurity specialization | Approved curated defensive-security material |
-| Instruction tuning | Separately approved instruction datasets such as clean Dolly |
+| Base pretraining | Approved English general-language corpus |
+| Mathematics specialization | Separately approved mathematics material |
+| Defensive cybersecurity specialization | Separately approved defensive-security material |
+| Instruction tuning | Separately approved instruction datasets |
 | Evaluation | Held-out datasets never used for training |
+
+No source is approved merely by appearing in this plan.
 
 ## 8. Technical preparation requirements
 
-Before a real corpus run:
+Before a production corpus run:
 
 1. Resolve immutable source revisions.
-2. Confirm license and attribution requirements.
-3. Inspect dataset configurations, splits, and actual storage sizes.
+2. Confirm license scope and attribution requirements.
+3. Inspect configurations, splits, and storage sizes.
 4. Download only bounded samples.
 5. Preserve raw source files separately from processed records.
-6. Normalize text without destroying code, mathematics, or language-specific characters.
-7. Extend the data schema if it cannot preserve required provenance.
+6. Normalize text without destroying code or mathematical notation.
+7. Preserve required provenance in the data schema.
 8. Run privacy, quality, duplicate, and split-integrity audits.
-9. Generate SHA256 manifests and dataset reports.
-10. Benchmark tokenizer training performance on representative samples.
-11. Verify the training loader handles padding and ignored targets correctly.
-12. Run a small controlled experiment before scaling.
+9. Generate SHA-256 manifests and reproducible reports.
+10. Benchmark tokenizer training on representative approved samples.
+11. Verify training-loader padding and ignored-target behavior.
+12. Run a small controlled experiment only after all authorization gates pass.
 
 ## 9. Explicit approval gates
 
 No source is approved for model training merely because it appears in this document.
 
 Approval requires:
+
 - Exact source revision and configuration.
-- License and terms review.
+- Rights and terms review.
 - Attribution plan.
 - Sample inspection.
 - Passing Aviy data-governance audit.
 - Recorded hashes and reproducible preparation steps.
+- Explicit human approval recorded in the appropriate governance register.
 
-CC BY-SA and other share-alike materials require particular care before distributing adapted datasets or model-related artifacts. This document is an engineering plan, not legal advice.
+Share-alike materials require particular care before distributing adapted datasets or model-related artifacts.
 
 ## 10. Current project status
 
 - Corpus research: preliminary candidate research completed.
-- Corpus plan: draft.
-- Immutable source revisions: not yet pinned.
-- Licensing approval: pending.
-- Corpus downloads: not started.
-- Production tokenizer: not yet trained.
-- Pretraining data loader: not yet implemented.
-- Actual base-model pretraining: not started.
+- Initial language scope: English only; multilingual expansion deferred.
+- FineWeb English: technical inspection and integrity checks exist; source approval remains `HOLD_NOT_APPROVED`.
+- FineWeb-2 Swahili: deferred and excluded from the current corpus scope.
+- Other candidate sources: require their own revision, rights, attribution, privacy, and quality reviews.
+- The Verdict: test fixture only; underlying source rights and transcription provenance remain unresolved. It is not approved for tokenizer training or model training.
+- Dolly 15K: separate SFT candidate; readiness is not approval and training is not authorized.
+- Production source registry: no source approval is implied by this plan.
+- Production tokenizer training: not authorized.
+- Base pretraining: production-corpus pretraining has not started.
 - Model quality claims: not established.
+
+This document is an engineering plan, not legal advice. All tokenizer, Base pretraining, and instruction-tuning authorization flags remain false until required evidence and explicit human approvals are recorded.

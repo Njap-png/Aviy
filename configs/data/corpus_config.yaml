@@ -9,11 +9,12 @@ corpus:
   tokenizer_training_authorized: false
 
 languages:
+  scope: english_only_initial
+  future_language_expansion_requires_separate_approval: true
   primary:
     - en
   script_targets:
     en: Latn
-    swh: Latn
   require_language_review: true
 
 content_targets:
