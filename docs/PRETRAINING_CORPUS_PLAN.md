@@ -1,6 +1,6 @@
 # Aviy Pretraining Corpus Plan
 
-**Status:** Draft ? source selection and licensing approval pending
+**Status:** Draft - source selection and licensing approval pending
 
 **Purpose:** Define a traceable, manageable English-only initial corpus for Aviy Base pretraining, while keeping specialist and instruction-tuning stages separate.
 
@@ -18,7 +18,7 @@
 
 ## 2. Initial candidate sources
 
-### 2.1 General English ? FineWeb
+### 2.1 General English - FineWeb
 
 - Dataset: HuggingFaceFW/fineweb
 - Project page: https://huggingface.co/datasets/HuggingFaceFW/fineweb
@@ -29,7 +29,7 @@
 - A bounded inspection sample has been technically checked, but technical integrity does not establish legal rights or production eligibility.
 - Required before approval: immutable revision, exact configuration and split, rights and attribution review, privacy and quality assessment, provenance, and explicit human approval.
 
-### 2.2 Swahili ? deferred
+### 2.2 Swahili - deferred
 
 - Dataset: HuggingFaceFW/fineweb-2
 - Project page: https://huggingface.co/datasets/HuggingFaceFW/fineweb-2
@@ -38,7 +38,7 @@
 - Do not include Swahili records in the current tokenizer-training or Base-training corpus.
 - Any future multilingual expansion requires a separate project decision, source-rights review, quality assessment, and explicit authorization.
 
-### 2.3 Mathematics ? OpenWebMath
+### 2.3 Mathematics - OpenWebMath
 
 - Dataset: OpenWebMath
 - Project page: https://huggingface.co/datasets/open-web-math/open-web-math
@@ -47,7 +47,7 @@
 - Status: Candidate only; rights, provenance, attribution, quality, and source revision must be reviewed before use.
 - Preserve mathematics records as a distinct content category.
 
-### 2.4 Defensive cybersecurity ? OWASP Cheat Sheet Series
+### 2.4 Defensive cybersecurity - OWASP Cheat Sheet Series
 
 - Project: OWASP Cheat Sheet Series
 - Project page: https://cheatsheetseries.owasp.org/
@@ -58,14 +58,14 @@
 - Review attribution, share-alike, redistribution, and adaptation obligations before use.
 - Restrict material to approved defensive-security content.
 
-### 2.5 Programming and code ? deferred
+### 2.5 Programming and code - deferred
 
 - Candidate: The Stack v2
 - Project page: https://huggingface.co/datasets/bigcode/the-stack-v2
 - Status: Deferred.
 - Do not ingest until per-file licensing, attribution, opt-out handling, and removal management can be enforced.
 
-### 2.6 Instruction tuning ? Dolly 15K
+### 2.6 Instruction tuning - Dolly 15K
 
 - Dataset: databricks/databricks-dolly-15k
 - Project page: https://huggingface.co/datasets/databricks/databricks-dolly-15k
@@ -90,10 +90,10 @@ These are proposed ceilings for bounded inspection, not download or training aut
 | Source | Initial pilot ceiling |
 |---|---:|
 | FineWeb English | 500 MB |
-| FineWeb-2 Swahili | 0 MB ? deferred |
+| FineWeb-2 Swahili | 0 MB - deferred |
 | OpenWebMath | 250 MB |
 | OWASP curated documents | 25 MB |
-| The Stack v2 | 0 MB ? deferred |
+| The Stack v2 | 0 MB - deferred |
 | Dolly | Existing prepared data only; not currently approved |
 
 Begin with smaller inspection samples. Measure and bound all downloads. Do not download entire datasets or run unbounded streams.
