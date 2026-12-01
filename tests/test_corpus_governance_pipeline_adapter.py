@@ -28,7 +28,7 @@ def approved_registry():
             source_name="Approved Example Dataset",
             source_uri=SOURCE_URI,
             revision="revision-1",
-            license_id="CC-BY-4.0",
+            license_id="PUBLIC-DOMAIN",
             license_status="approved",
             approval_status="approved",
             training_allowed=True,
@@ -37,6 +37,10 @@ def approved_registry():
             reviewer="source-reviewer",
             approved_at="2026-11-26T08:00:00Z",
             rights_evidence=synthetic_rights_evidence(),
+            public_domain_status="verified",
+            public_domain_jurisdiction="Synthetic test jurisdiction",
+            public_domain_basis="Synthetic test-only legal basis",
+            public_domain_evidence=synthetic_public_domain_evidence(),
         )
     ])
 
@@ -45,7 +49,7 @@ def pipeline_record(record_id="record-1", **changes):
     values = {
         "text": "This is a sufficiently long example for governance testing.",
         "source_id": "approved-source",
-        "license": "CC-BY-4.0",
+        "license": "PUBLIC-DOMAIN",
         "approved_for_training": True,
         "source_uri": SOURCE_URI,
         "record_id": record_id,
@@ -71,6 +75,19 @@ def prepared_dataset(*records):
         seed=42,
     )
     return PreparedDataset(records=tuple(records), audit=audit)
+
+
+def govern_with_registry(record, registry):
+    return govern_prepared_dataset(
+        prepared_dataset(record),
+        registry,
+        reviews=review_map(record.record_id),
+        metadata=metadata_map(record.record_id),
+        privacy_reviews=privacy_review_map(record.record_id),
+        train_ratio=1.0,
+        validation_ratio=0.0,
+        test_ratio=0.0,
+    )
 
 
 def review_map(*record_ids):
@@ -313,6 +330,56 @@ def test_duplicate_content_is_blocked_by_manifest():
             validation_ratio=0.0,
             test_ratio=0.0,
         )
+
+
+def test_cc0_is_not_accepted_as_public_domain_for_base_corpus():
+    source = approved_registry().get("approved-source")
+    assert source is not None
+    cc0_source = replace(source, license_id="CC0-1.0")
+    record = pipeline_record(license="CC0-1.0")
+
+    with pytest.raises(GovernanceError, match="not verified public-domain"):
+        govern_with_registry(record, SourceRegistry([cc0_source]))
+
+
+def test_cc_by_is_not_accepted_as_public_domain_for_base_corpus():
+    source = approved_registry().get("approved-source")
+    assert source is not None
+    cc_by_source = replace(source, license_id="CC-BY-4.0")
+    record = pipeline_record(license="CC-BY-4.0")
+
+    with pytest.raises(GovernanceError, match="not verified public-domain"):
+        govern_with_registry(record, SourceRegistry([cc_by_source]))
+
+
+def test_missing_public_domain_evidence_blocks_governance():
+    source = approved_registry().get("approved-source")
+    assert source is not None
+    incomplete_source = replace(source, public_domain_evidence={})
+
+    with pytest.raises(GovernanceError, match="not verified public-domain"):
+        govern_with_registry(
+            pipeline_record(),
+            SourceRegistry([incomplete_source]),
+        )
+
+
+def synthetic_public_domain_evidence() -> dict[str, dict[str, str]]:
+    """Synthetic test evidence only; never use as a real legal assessment."""
+    gates = (
+        "underlying_content_rights",
+        "jurisdiction_legal_basis",
+        "collection_scope",
+    )
+    return {
+        gate: {
+            "status": "verified",
+            "evidence_reference": f"test://synthetic-public-domain/{gate}",
+            "reviewer": "independent-synthetic-legal-reviewer",
+            "reviewed_at": "2026-11-27T00:00:00+00:00",
+        }
+        for gate in gates
+    }
 
 
 def synthetic_rights_evidence() -> dict[str, dict[str, str]]:

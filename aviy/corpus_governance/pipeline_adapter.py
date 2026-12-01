@@ -112,6 +112,10 @@ def govern_prepared_dataset(
             raise GovernanceError(
                 f"Source is not explicitly approved for training: {item.source_id}"
             )
+        if not registry.is_public_domain_approved(item.source_id):
+            raise GovernanceError(
+                f"Source is not verified public-domain material: {item.source_id}"
+            )
 
         if item.license.strip().casefold() != source.license_id.strip().casefold():
             raise GovernanceError(f"Licence mismatch for record {record_id}")

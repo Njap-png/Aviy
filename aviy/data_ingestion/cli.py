@@ -1,7 +1,8 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Annotated
 
 import typer
 
@@ -47,16 +48,21 @@ def history_command():
 
 @ingestion_app.command("url")
 def ingest_url_command(
-    url: str = typer.Option(..., "--url"),
-    metadata: Path = typer.Option(..., "--metadata", exists=True, dir_okay=False),
-    allowed_host: str = typer.Option(
-        ..., "--allowed-host",
-        help="Exact permitted hostname. Repeat the option for approved redirect hosts."
+    url: Annotated[str, typer.Option("--url")],
+    metadata: Annotated[
+        Path, typer.Option("--metadata", exists=True, dir_okay=False)
+    ],
+    allowed_host: Annotated[
+        list[str],
+        typer.Option(
+            "--allowed-host",
+            help="Exact permitted hostname. Repeat for approved redirect hosts.",
+        ),
+    ],
+    storage_root: Annotated[Path, typer.Option("--storage-root")] = Path(
+        "data/ingestion"
     ),
-    storage_root: Path = typer.Option(
-        Path("data/ingestion"), "--storage-root"
-    ),
-    timeout: int = typer.Option(30, "--timeout", min=1, max=120),
+    timeout: Annotated[int, typer.Option("--timeout", min=1, max=120)] = 30,
 ):
     """Download one allowlisted HTTP(S) dataset URL and ingest its bytes."""
     try:
@@ -64,7 +70,7 @@ def ingest_url_command(
         result = download_and_intake(
             url,
             details,
-            allowed_hosts=[allowed_host],
+            allowed_hosts=allowed_host,
             storage_root=storage_root,
             timeout=timeout,
         )

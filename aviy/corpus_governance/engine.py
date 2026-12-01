@@ -110,6 +110,10 @@ class SourceRegistration:
     reviewer: str = ""
     approved_at: str = ""
     rights_evidence: dict[str, dict[str, str]] = field(default_factory=dict)
+    public_domain_status: str = "unverified"
+    public_domain_jurisdiction: str = ""
+    public_domain_basis: str = ""
+    public_domain_evidence: dict[str, dict[str, str]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -178,6 +182,47 @@ class SourceRegistry:
             and source.approved_at.strip()
             and _has_complete_rights_evidence(source.rights_evidence)
         )
+
+    def is_public_domain_approved(self, source_id: str) -> bool:
+        """Require a separately evidenced public-domain determination.
+
+        Generic dataset licences, including CC0 and Creative Commons licences,
+        do not satisfy this stricter Aviy base-pretraining policy.
+        """
+        source = self.get(source_id)
+        if source is None or not self.is_training_approved(source_id):
+            return False
+
+        if source.license_id.strip().casefold() != "public-domain":
+            return False
+        if source.public_domain_status != "verified":
+            return False
+        if not source.public_domain_jurisdiction.strip():
+            return False
+        if not source.public_domain_basis.strip():
+            return False
+        if not isinstance(source.public_domain_evidence, dict):
+            return False
+
+        required = (
+            "underlying_content_rights",
+            "jurisdiction_legal_basis",
+            "collection_scope",
+        )
+        for gate in required:
+            item = source.public_domain_evidence.get(gate)
+            if not isinstance(item, dict) or item.get("status") != "verified":
+                return False
+            for field_name in ("evidence_reference", "reviewer", "reviewed_at"):
+                value = item.get(field_name)
+                if not isinstance(value, str) or not value.strip():
+                    return False
+            if not _has_timezone_aware_timestamp(item["reviewed_at"]):
+                return False
+            if item["reviewer"].strip().casefold() == source.reviewer.strip().casefold():
+                return False
+
+        return True
 
     def to_dict(self) -> dict:
         return {

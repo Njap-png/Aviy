@@ -1,6 +1,4 @@
-﻿from __future__ import annotations
-
-import ipaddress
+from __future__ import annotations
 
 import pytest
 
