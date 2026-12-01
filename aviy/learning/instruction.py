@@ -25,9 +25,11 @@ from aviy.models.base_model import validate_tokenizer_compatibility
 from aviy.tokenizer.bpe import ByteBPETokenizer
 from aviy.training.authorization import (
     TrainingApprovalHandle,
+    build_training_scope,
     fingerprint_prepared_dataset,
+    is_training_authorization_handle,
     require_training_authorization,
-    validate_prepared_dataset_sources,
+    validate_training_dataset,
 )
 from aviy.training.engine import load_checkpoint, save_checkpoint
 from aviy.training.losses import causal_language_model_loss
@@ -93,6 +95,7 @@ def prepare_instruction_dataset(
     *,
     allowed_licenses: Sequence[str],
     seed: int = 42,
+    allow_unapproved_records: bool = False,
 ) -> PreparedInstructionDataset:
     """Apply the existing dataset governance pipeline to instruction pairs."""
     source_records = [
@@ -117,7 +120,10 @@ def prepare_instruction_dataset(
         for item in records
     ]
     prepared: PreparedDataset = prepare_dataset(
-        source_records, allowed_licenses=allowed_licenses, seed=seed
+        source_records,
+        allowed_licenses=allowed_licenses,
+        seed=seed,
+        allow_unapproved_records=allow_unapproved_records,
     )
     by_id = {item.record_id: item for item in records}
     split_records = []
@@ -373,7 +379,16 @@ def train_supervised_finetuning(
         or learning_rate <= 0
     ):
         raise ValueError("learning_rate must be finite and positive")
-    if not dataset.audit.passed:
+    machine_authorized = is_training_authorization_handle(authorization) and not hasattr(
+        authorization, "approval_id"
+    )
+    if not dataset.audit.passed and not (
+        machine_authorized
+        and dataset.audit.accepted > 0
+        and dataset.audit.provenance_complete
+        and dataset.audit.privacy_scan_passed
+        and dataset.audit.split_integrity_passed
+    ):
         raise ValueError("Instruction dataset audit did not pass")
     if resume_from_checkpoint is not None and checkpoint_path is None:
         raise ValueError("checkpoint_path is required when resuming training")
@@ -415,14 +430,11 @@ def train_supervised_finetuning(
         seed=seed,
         device_name=device_name,
     )
-    if not isinstance(authorization, TrainingApprovalHandle):
-        raise PermissionError("A durable, verified SFT approval is required.")
-    validate_prepared_dataset_sources(
-        dataset,
-        authorization.authority.source_registry,
-        authorization.authority.corpus_manifest,
-    )
-    expected_scope = authorization.authority.build_scope(
+    if not is_training_authorization_handle(authorization):
+        raise PermissionError("A durable, verified SFT authorization is required.")
+    validate_training_dataset(dataset, authorization)
+    expected_scope = build_training_scope(
+        authorization,
         stage="supervised_finetuning",
         dataset_fingerprint=_dataset_fingerprint(dataset),
         tokenizer_fingerprint=_tokenizer_fingerprint(tokenizer),

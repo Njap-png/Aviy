@@ -17,9 +17,11 @@ from aviy.models.base_model import AviyBaseLM, validate_tokenizer_compatibility
 from aviy.tokenizer.bpe import ByteBPETokenizer
 from aviy.training.authorization import (
     TrainingApprovalHandle,
+    build_training_scope,
     fingerprint_prepared_dataset,
+    is_training_authorization_handle,
     require_training_authorization,
-    validate_prepared_dataset_sources,
+    validate_training_dataset,
 )
 from aviy.training.checkpoints import load_verified_checkpoint
 from aviy.training.engine import train_steps
@@ -210,7 +212,16 @@ def pretrain_base_model(
         if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
             raise ValueError(f"{name} must be an integer greater than or equal to {minimum}")
 
-    if not dataset.audit.passed:
+    machine_authorized = is_training_authorization_handle(authorization) and not isinstance(
+        authorization, TrainingApprovalHandle
+    )
+    if not dataset.audit.passed and not (
+        machine_authorized
+        and dataset.audit.accepted > 0
+        and dataset.audit.provenance_complete
+        and dataset.audit.privacy_scan_passed
+        and dataset.audit.split_integrity_passed
+    ):
         raise ValueError("Pretraining dataset audit did not pass")
 
     records = tuple(dataset.records)
@@ -221,7 +232,10 @@ def pretrain_base_model(
     for record in records:
         if getattr(record, "split", None) not in allowed_splits:
             raise ValueError("Prepared dataset contains an unknown split")
-        if getattr(record, "approved_for_training", False) is not True:
+        if (
+            getattr(record, "approved_for_training", False) is not True
+            and not is_training_authorization_handle(authorization)
+        ):
             raise PermissionError("Prepared dataset contains a non-approved record")
         language = getattr(record, "language", "")
         if not isinstance(language, str) or not _is_english(language):
@@ -232,13 +246,9 @@ def pretrain_base_model(
     )
     if not train_records:
         raise ValueError("Prepared dataset has no training-split records")
-    if not isinstance(authorization, TrainingApprovalHandle):
-        raise PermissionError("A durable, verified training approval is required.")
-    validate_prepared_dataset_sources(
-        dataset,
-        authorization.authority.source_registry,
-        authorization.authority.corpus_manifest,
-    )
+    if not is_training_authorization_handle(authorization):
+        raise PermissionError("A durable, verified training authorization is required.")
+    validate_training_dataset(dataset, authorization)
 
     fingerprint = fingerprint_prepared_dataset(dataset)
     tokenizer_hash = _tokenizer_fingerprint(tokenizer)
@@ -254,7 +264,8 @@ def pretrain_base_model(
         scheduler_warmup_steps=scheduler_warmup_steps,
         minimum_learning_rate_ratio=minimum_learning_rate_ratio,
     )
-    expected_scope = authorization.authority.build_scope(
+    expected_scope = build_training_scope(
+        authorization,
         stage="base_pretraining",
         dataset_fingerprint=fingerprint,
         tokenizer_fingerprint=tokenizer_hash,

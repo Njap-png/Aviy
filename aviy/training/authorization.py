@@ -302,9 +302,66 @@ def require_training_authorization(
     expected_scope: TrainingApprovalScope,
 ) -> dict[str, Any]:
     """Verify a ledger-backed handle at the training boundary."""
-    if not isinstance(authorization, TrainingApprovalHandle):
-        raise PermissionError("A durable, verified training approval is required.")
+    if isinstance(authorization, TrainingApprovalHandle):
+        return authorization.verify(expected_scope)
+    from aviy.training.autonomous import MachineTrainingAuthorization
+
+    if not isinstance(authorization, MachineTrainingAuthorization):
+        raise PermissionError("A durable, verified training authorization is required.")
     return authorization.verify(expected_scope)
+
+
+def is_training_authorization_handle(value: object) -> bool:
+    if isinstance(value, TrainingApprovalHandle):
+        return True
+    from aviy.training.autonomous import MachineTrainingAuthorization
+
+    return isinstance(value, MachineTrainingAuthorization)
+
+
+def validate_training_dataset(dataset: object, authorization: object) -> None:
+    """Use the applicable human or machine review contract at the boundary."""
+    if isinstance(authorization, TrainingApprovalHandle):
+        validate_prepared_dataset_sources(
+            dataset,
+            authorization.authority.source_registry,
+            authorization.authority.corpus_manifest,
+        )
+        return
+    from aviy.training.autonomous import MachineTrainingAuthorization
+
+    if isinstance(authorization, MachineTrainingAuthorization):
+        authorization.authority.validate_machine_dataset(dataset, authorization)
+        return
+    raise PermissionError("A durable, verified training authorization is required.")
+
+
+def build_training_scope(
+    authorization: object,
+    *,
+    stage: TrainingStage,
+    dataset_fingerprint: str,
+    tokenizer_fingerprint: str | None,
+    training_configuration: dict[str, Any],
+) -> TrainingApprovalScope:
+    if isinstance(authorization, TrainingApprovalHandle):
+        return authorization.authority.build_scope(
+            stage=stage,
+            dataset_fingerprint=dataset_fingerprint,
+            tokenizer_fingerprint=tokenizer_fingerprint,
+            training_configuration=training_configuration,
+        )
+    from aviy.training.autonomous import MachineTrainingAuthorization
+
+    if isinstance(authorization, MachineTrainingAuthorization):
+        return authorization.authority.build_scope_for_authorization(
+            authorization,
+            stage=stage,
+            dataset_fingerprint=dataset_fingerprint,
+            tokenizer_fingerprint=tokenizer_fingerprint,
+            training_configuration=training_configuration,
+        )
+    raise PermissionError("A durable, verified training authorization is required.")
 
 
 class TrainingApprovalAuthority:
@@ -664,6 +721,250 @@ class TrainingApprovalAuthority:
                 "actor": approver.username, "timestamp": now.isoformat(),
             })
         return TrainingApprovalHandle(self, payload["approval_id"])
+
+    def issue_machine_authorization(
+        self,
+        scope: TrainingApprovalScope,
+        *,
+        policy_id: str,
+        policy_digest: str,
+        decision_digest: str,
+        policy_signature: str,
+        decision: Any,
+        source: Mapping[str, Any],
+        evidence: Mapping[str, Mapping[str, Any]],
+        dataset: object,
+        machine_manifest: Mapping[str, Any],
+        expires_in_seconds: int,
+        machine_authority: Any,
+    ) -> Any:
+        """Issue a machine record only for a currently trusted signed policy."""
+        from aviy.training.autonomous import (
+            AutonomousTrainingAuthority,
+            MachineTrainingAuthorization,
+        )
+
+        if not isinstance(scope, TrainingApprovalScope):
+            raise TypeError("Machine authorization scope is invalid.")
+        _require_digest(policy_digest, "policy_digest")
+        _require_digest(decision_digest, "decision_digest")
+        if not isinstance(machine_manifest, Mapping):
+            raise TypeError("Machine corpus manifest is invalid.")
+        if not isinstance(machine_authority, AutonomousTrainingAuthority):
+            raise PermissionError("A trusted autonomous authority is required.")
+        manifest_digest = hashlib.sha256(_canonical(machine_manifest)).hexdigest()
+        if manifest_digest != scope.corpus_manifest_fingerprint:
+            raise PermissionError("Machine corpus manifest does not match its scope.")
+        if not isinstance(policy_id, str) or not policy_id:
+            raise ValueError("Machine authorization policy identity is required.")
+        if not 1 <= expires_in_seconds <= 7 * 24 * 60 * 60:
+            raise ValueError("Machine authorization expiry is invalid.")
+        policy, current_digest = machine_authority._load_policy()
+        if (
+            current_digest != policy_digest
+            or policy.get("policy_id") != policy_id
+            or machine_authority._policy_signature != policy_signature
+        ):
+            raise PermissionError("Machine authorization policy is not trusted.")
+        machine_authority.validate_issuance_payload(
+            scope=scope,
+            decision=decision,
+            source=source,
+            evidence=evidence,
+            dataset=dataset,
+            manifest=machine_manifest,
+        )
+        now = datetime.now(UTC)
+        approval_id = secrets.token_hex(16)
+        payload = {
+            "schema": "aviy-machine-training-authorization-v1",
+            "authorization_kind": "machine",
+            "authorization_id": approval_id,
+            "principal": "aviy-autonomous-engine",
+            "policy_id": policy_id,
+            "policy_digest": policy_digest,
+            "decision_digest": decision_digest,
+            "machine_corpus_manifest": dict(machine_manifest),
+            "manifest_digest": manifest_digest,
+            "scope": asdict(scope),
+            "issued_at": now.isoformat(),
+            "expires_at": (now + timedelta(seconds=expires_in_seconds)).isoformat(),
+        }
+        raw = _canonical(payload).decode("utf-8")
+        signature = hmac.new(self._key, raw.encode(), hashlib.sha256).hexdigest()
+        with self._connect() as db:
+            events = self._verified_events(db)
+            if any(
+                event.get("event") == "machine_revoked"
+                and event.get("authorization_id") == approval_id
+                for event in events
+            ):
+                raise PermissionError("Machine authorization ID was already revoked.")
+            db.execute(
+                "INSERT INTO training_approvals (approval_id, payload_json, signature) VALUES (?, ?, ?)",
+                (approval_id, raw, signature),
+            )
+            self._append_event(db, {
+                "event": "machine_issued",
+                "approval_id": approval_id,
+                "authorization_id": approval_id,
+                "policy_id": policy_id,
+                "policy_digest": policy_digest,
+                "decision_digest": decision_digest,
+                "manifest_digest": manifest_digest,
+                "actor": "aviy-autonomous-engine",
+                "timestamp": now.isoformat(),
+            })
+        return MachineTrainingAuthorization(
+            authority=machine_authority,
+            authorization_id=approval_id,
+            policy_id=policy_id,
+            policy_digest=policy_digest,
+            decision_digest=decision_digest,
+            manifest_digest=manifest_digest,
+        )
+
+    def record_machine_decision(
+        self,
+        *,
+        policy_id: str,
+        policy_digest: str,
+        decision_digest: str,
+        decision_status: str,
+        source_id: str,
+        stage: str,
+        reasons: Iterable[str],
+    ) -> None:
+        """Append a machine decision without representing a human review."""
+        if decision_status not in {"eligible", "quarantined"}:
+            raise ValueError("Machine decision status is invalid.")
+        for name, value in (
+            ("policy_digest", policy_digest),
+            ("decision_digest", decision_digest),
+        ):
+            if not isinstance(value, str) or len(value) != 64:
+                raise ValueError(f"{name} is invalid.")
+            try:
+                bytes.fromhex(value)
+            except ValueError as exc:
+                raise ValueError(f"{name} is invalid.") from exc
+        normalized_reasons = tuple(reasons)
+        if any(not isinstance(reason, str) or not reason for reason in normalized_reasons):
+            raise ValueError("Machine decision reasons are invalid.")
+        with self._connect() as db:
+            self._append_event(db, {
+                "event": "machine_decision",
+                "policy_id": policy_id,
+                "policy_digest": policy_digest,
+                "decision_digest": decision_digest,
+                "decision_status": decision_status,
+                "source_id": source_id,
+                "stage": stage,
+                "reasons": list(normalized_reasons),
+                "actor": "aviy-autonomous-engine",
+                "timestamp": datetime.now(UTC).isoformat(),
+            })
+
+    def load_machine_authorization(self, authorization: Any) -> dict[str, Any]:
+        from aviy.training.autonomous import MachineTrainingAuthorization
+
+        if not isinstance(authorization, MachineTrainingAuthorization):
+            raise PermissionError("Machine authorization handle is invalid.")
+        with self._connect() as db:
+            self._verified_events(db)
+            row = db.execute(
+                "SELECT payload_json, signature FROM training_approvals WHERE approval_id = ?",
+                (authorization.authorization_id,),
+            ).fetchone()
+            if row is None:
+                raise PermissionError("Machine authorization does not exist.")
+        raw = row["payload_json"]
+        signature = row["signature"]
+        expected_signature = hmac.new(
+            self._key, raw.encode("utf-8"), hashlib.sha256
+        ).hexdigest()
+        if not hmac.compare_digest(signature, expected_signature):
+            raise PermissionError("Machine authorization signature is invalid.")
+        try:
+            payload = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise PermissionError("Machine authorization record is malformed.") from exc
+        if (
+            not isinstance(payload, dict)
+            or payload.get("schema") != "aviy-machine-training-authorization-v1"
+            or payload.get("authorization_kind") != "machine"
+            or payload.get("authorization_id") != authorization.authorization_id
+            or payload.get("principal") != "aviy-autonomous-engine"
+            or payload.get("policy_id") != authorization.policy_id
+            or payload.get("policy_digest") != authorization.policy_digest
+            or payload.get("decision_digest") != authorization.decision_digest
+            or payload.get("manifest_digest") != authorization.manifest_digest
+            or not isinstance(payload.get("scope"), dict)
+        ):
+            raise PermissionError("Machine authorization identity is invalid.")
+        manifest = payload.get("machine_corpus_manifest")
+        if (
+            not isinstance(manifest, dict)
+            or hashlib.sha256(_canonical(manifest)).hexdigest()
+            != authorization.manifest_digest
+            or payload.get("scope", {}).get("corpus_manifest_fingerprint")
+            != authorization.manifest_digest
+        ):
+            raise PermissionError("Machine corpus manifest integrity is invalid.")
+        return payload
+
+    def verify_machine_authorization(
+        self,
+        authorization: Any,
+        *,
+        expected_scope: TrainingApprovalScope,
+        current_policy_digest: str,
+    ) -> dict[str, Any]:
+        payload = self.load_machine_authorization(authorization)
+        if payload.get("scope") != asdict(expected_scope):
+            raise PermissionError("Machine authorization scope does not match.")
+        if payload.get("policy_digest") != current_policy_digest:
+            raise PermissionError("Machine authorization policy has changed.")
+        try:
+            issued = datetime.fromisoformat(payload["issued_at"])
+            expires = datetime.fromisoformat(payload["expires_at"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise PermissionError("Machine authorization timestamps are invalid.") from exc
+        now = datetime.now(UTC)
+        if (
+            issued.tzinfo is None or expires.tzinfo is None
+            or issued > now + timedelta(minutes=5) or expires <= now or expires <= issued
+        ):
+            raise PermissionError("Machine authorization is expired or invalid.")
+        with self._connect() as db:
+            events = self._verified_events(db)
+            if not any(
+                event.get("event") == "machine_issued"
+                and event.get("authorization_id") == authorization.authorization_id
+                and event.get("policy_digest") == current_policy_digest
+                for event in events
+            ):
+                raise PermissionError("Machine authorization has no valid issuance event.")
+            if any(
+                event.get("event") in {"revoked", "machine_revoked"}
+                and event.get("authorization_id", event.get("approval_id"))
+                == authorization.authorization_id
+                for event in events
+            ):
+                raise PermissionError("Machine authorization has been revoked.")
+            self._append_event(db, {
+                "event": "machine_verified",
+                "authorization_id": authorization.authorization_id,
+                "policy_id": authorization.policy_id,
+                "policy_digest": current_policy_digest,
+                "actor": "training-runtime",
+                "timestamp": now.isoformat(),
+            })
+        return {**payload, "signature": hmac.new(
+            self._key,
+            _canonical(payload).decode("utf-8").encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()}
 
     def _append_event(self, db: sqlite3.Connection, event: dict[str, Any]) -> None:
         self._verified_events(db)

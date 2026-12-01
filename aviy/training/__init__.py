@@ -7,6 +7,11 @@ from aviy.training.authorization import (
     fingerprint_prepared_dataset,
     training_configuration_fingerprint,
 )
+from aviy.training.autonomous import (
+    AutonomousTrainingAuthority,
+    EligibilityDecision,
+    MachineTrainingAuthorization,
+)
 from aviy.training.checkpoints import (
     atomic_save_checkpoint,
     load_verified_checkpoint,
@@ -27,7 +32,10 @@ from aviy.training.pretraining import pretrain_base_model
 from aviy.training.schedules import warmup_cosine_scheduler
 
 __all__ = [
+    "AutonomousTrainingAuthority",
+    "EligibilityDecision",
     "ExperimentTracker",
+    "MachineTrainingAuthorization",
     "TrainingApprovalAuthority",
     "TrainingApprovalHandle",
     "TrainingApprovalScope",
