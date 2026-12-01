@@ -7,13 +7,13 @@ from typing import Annotated
 import typer
 
 from aviy.data_ingestion.candidate_service import prepare_ingestion_candidates
-from aviy.data_ingestion.service import intake_file, read_history
-from aviy.data_ingestion.url_service import download_and_intake
 from aviy.data_ingestion.review_service import (
     inspect_candidate_review_queue,
     read_candidate_review_audit,
     record_candidate_review_decision,
 )
+from aviy.data_ingestion.service import intake_file, read_history
+from aviy.data_ingestion.url_service import download_and_intake
 
 FILE_OPTION = typer.Option(..., "--file", exists=True, dir_okay=False)
 METADATA_OPTION = typer.Option(..., "--metadata", exists=True, dir_okay=False)
