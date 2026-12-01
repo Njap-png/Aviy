@@ -78,7 +78,7 @@ def _load_package(
 
     expected_hashes = report.get("output_sha256")
     if not isinstance(expected_hashes, dict):
-        raise ValueError("Candidate report has no output hash inventory")
+        raise TypeError("Candidate report has no output hash inventory")
 
     loaded: dict[str, list[dict[str, Any]]] = {}
     for filename in CANDIDATE_FILES:
@@ -95,7 +95,7 @@ def _load_package(
                     continue
                 value = json.loads(line)
                 if not isinstance(value, dict):
-                    raise ValueError(
+                    raise TypeError(
                         f"{filename}:{line_number} is not a JSON object"
                     )
                 items.append(value)
@@ -109,7 +109,7 @@ def _load_registry(path: str | Path) -> SourceRegistry:
         return SourceRegistry()
     value = json.loads(registry_path.read_text(encoding="utf-8"))
     if not isinstance(value, dict):
-        raise ValueError("Source registry must be a JSON object")
+        raise TypeError("Source registry must be a JSON object")
     return SourceRegistry.from_dict(value)
 
 
@@ -134,7 +134,42 @@ def _read_events(package: Path) -> list[dict[str, Any]]:
     if not path.exists():
         return []
 
+    required_fields = {
+        "schema_version",
+        "event_id",
+        "sequence",
+        "previous_event_sha256",
+        "created_at_utc",
+        "ingestion_id",
+        "record_id",
+        "candidate_content_sha256",
+        "review_type",
+        "decision",
+        "reviewer",
+        "notes",
+        "authority",
+        "formal_record_approval_performed",
+        "tokenizer_training_authorized",
+        "pretraining_authorized",
+        "training_started",
+        "event_sha256",
+    }
+    false_only_fields = (
+        "formal_record_approval_performed",
+        "tokenizer_training_authorized",
+        "pretraining_authorized",
+        "training_started",
+    )
+
+    def valid_digest(value: object) -> bool:
+        return (
+            isinstance(value, str)
+            and len(value) == 64
+            and all(character in "0123456789abcdef" for character in value)
+        )
+
     events: list[dict[str, Any]] = []
+    event_ids: set[str] = set()
     previous_hash = ""
     with path.open("r", encoding="utf-8") as stream:
         for line_number, line in enumerate(stream, 1):
@@ -142,17 +177,97 @@ def _read_events(package: Path) -> list[dict[str, Any]]:
                 continue
             event = json.loads(line)
             if not isinstance(event, dict):
-                raise ValueError(f"Invalid audit event on line {line_number}")
+                raise TypeError(f"Invalid audit event on line {line_number}")
+            if set(event) != required_fields:
+                raise ValueError(f"Audit event schema fields mismatch on line {line_number}")
+            if event.get("schema_version") != "1.0":
+                raise ValueError(f"Unsupported audit schema version on line {line_number}")
+
+            event_id = event.get("event_id")
+            if not isinstance(event_id, str):
+                raise TypeError(f"Invalid audit event_id on line {line_number}")
+            try:
+                canonical_event_id = str(uuid.UUID(event_id))
+            except ValueError as exc:
+                raise ValueError(
+                    f"Invalid audit event_id on line {line_number}"
+                ) from exc
+            if canonical_event_id != event_id or event_id in event_ids:
+                raise ValueError(f"Invalid or duplicate audit event_id on line {line_number}")
+
+            sequence = event.get("sequence")
+            if type(sequence) is not int or sequence != len(events) + 1:
+                raise ValueError(f"Audit sequence mismatch on line {line_number}")
+
+            previous = event.get("previous_event_sha256")
+            if not isinstance(previous, str) or (
+                previous != "" and not valid_digest(previous)
+            ):
+                raise ValueError(f"Invalid previous audit hash on line {line_number}")
+            if previous != previous_hash:
+                raise ValueError(f"Audit chain mismatch on line {line_number}")
+
+            timestamp = event.get("created_at_utc")
+            try:
+                parsed_timestamp = (
+                    datetime.fromisoformat(timestamp)
+                    if isinstance(timestamp, str) else None
+                )
+            except ValueError:
+                parsed_timestamp = None
+            if (
+                parsed_timestamp is None
+                or parsed_timestamp.tzinfo is None
+                or parsed_timestamp.utcoffset() != UTC.utcoffset(None)
+            ):
+                raise ValueError(f"Invalid audit timestamp on line {line_number}")
+
+            ingestion_id = event.get("ingestion_id")
+            try:
+                if not isinstance(ingestion_id, str) or _normalize_id(ingestion_id) != ingestion_id:
+                    raise ValueError
+            except ValueError as exc:
+                raise ValueError(f"Invalid audit ingestion_id on line {line_number}") from exc
+
+            record_id = event.get("record_id")
+            reviewer = event.get("reviewer")
+            if not isinstance(record_id, str) or not record_id.strip():
+                raise ValueError(f"Invalid audit record_id on line {line_number}")
+            if not isinstance(reviewer, str) or not reviewer.strip():
+                raise ValueError(f"Invalid audit reviewer on line {line_number}")
+            if not valid_digest(event.get("candidate_content_sha256")):
+                raise ValueError(f"Invalid candidate content hash on line {line_number}")
+            if not isinstance(event.get("notes"), str):
+                raise TypeError(f"Invalid audit notes on line {line_number}")
+
+            review_type = event.get("review_type")
+            decision = event.get("decision")
+            allowed_decisions = {
+                "content": {"approve", "reject", "needs_review"},
+                "privacy": {"clear", "flag"},
+            }
+            if (
+                review_type not in allowed_decisions
+                or decision not in allowed_decisions.get(review_type, set())
+            ):
+                raise ValueError(f"Invalid audit review decision on line {line_number}")
+            if event.get("authority") != "REVIEW_EVIDENCE_ONLY_NOT_CORPUS_APPROVAL":
+                raise ValueError(f"Invalid audit authority on line {line_number}")
+            if any(event.get(field) is not False for field in false_only_fields):
+                raise ValueError(f"Audit event contains a forbidden authorization flag on line {line_number}")
+
             supplied_hash = event.get("event_sha256")
-            payload = {key: value for key, value in event.items()
-                       if key != "event_sha256"}
+            if not valid_digest(supplied_hash):
+                raise ValueError(f"Invalid audit event hash on line {line_number}")
+            payload = {
+                key: value for key, value in event.items()
+                if key != "event_sha256"
+            }
             expected_hash = _sha256_bytes(_canonical_json(payload))
             if supplied_hash != expected_hash:
                 raise ValueError(f"Audit event hash mismatch on line {line_number}")
-            if event.get("sequence") != len(events) + 1:
-                raise ValueError(f"Audit sequence mismatch on line {line_number}")
-            if event.get("previous_event_sha256") != previous_hash:
-                raise ValueError(f"Audit chain mismatch on line {line_number}")
+
+            event_ids.add(event_id)
             previous_hash = supplied_hash
             events.append(event)
     return events
@@ -177,8 +292,9 @@ def inspect_candidate_review_queue(
     """Inspect queues and source evidence without changing any files."""
     package, report, candidates = _load_package(ingestion_id, candidate_root)
     registry = _load_registry(registry_path)
-    source_id = report.get("source_id")
-    source = registry.get(source_id) if isinstance(source_id, str) else None
+    source_id_value = report.get("source_id")
+    source_id = source_id_value if isinstance(source_id_value, str) else None
+    source = registry.get(source_id) if source_id is not None else None
     events = _read_events(package)
     latest = _latest_decisions(events)
 
@@ -190,6 +306,14 @@ def inspect_candidate_review_queue(
                 raise ValueError(f"Candidate in {filename} has no valid record_id")
             content = latest.get(f"{record_id}:content")
             privacy = latest.get(f"{record_id}:privacy")
+            privacy_is_current = (
+                content is not None
+                and content.get("decision") == "approve"
+                and privacy is not None
+                and privacy.get("sequence", 0) > content.get("sequence", 0)
+            )
+            if not privacy_is_current:
+                privacy = None
             queue.append({
                 "record_id": record_id,
                 "queue": filename,
@@ -218,11 +342,11 @@ def inspect_candidate_review_queue(
             "registry_license_id": source.license_id if source else None,
             "training_approved": (
                 registry.is_training_approved(source_id)
-                if source is not None else False
+                if source is not None and source_id is not None else False
             ),
             "public_domain_approved": (
                 registry.is_public_domain_approved(source_id)
-                if source is not None else False
+                if source is not None and source_id is not None else False
             ),
             "rights_evidence": _evidence_status(
                 rights, REQUIRED_RIGHTS_EVIDENCE_GATES
