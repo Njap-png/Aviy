@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 from collections.abc import Sequence
 from pathlib import Path
@@ -25,6 +27,16 @@ from aviy.training.engine import train_steps
 def _is_english(language: str) -> bool:
     normalized = language.strip().lower().replace("_", "-")
     return normalized in {"en", "eng", "english"} or normalized.startswith("en-")
+
+
+def _tokenizer_fingerprint(tokenizer: ByteBPETokenizer) -> str:
+    encoded = json.dumps(
+        {"vocabulary_size": tokenizer.vocabulary_size, "merges": tokenizer.merges},
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
 
 
 class _TextRecord(Protocol):
@@ -225,6 +237,7 @@ def pretrain_base_model(
 
     settings: dict[str, object] = {
         "dataset_fingerprint": fingerprint,
+        "tokenizer_fingerprint": _tokenizer_fingerprint(tokenizer),
         "tokenizer_vocabulary_size": tokenizer.vocabulary_size,
         "model_config": vars(config).copy(),
         "batch_size": batch_size,

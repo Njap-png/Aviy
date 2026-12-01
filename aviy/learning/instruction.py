@@ -455,6 +455,9 @@ def train_supervised_finetuning(
             model=model,
             optimizer=optimizer,
             map_location=device,
+            expected_metadata={
+                "sft": {"training_settings": training_settings}
+            },
         )
         start_epoch = completed
         global_step = restored["step"]

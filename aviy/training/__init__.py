@@ -7,6 +7,7 @@ from aviy.training.checkpoints import (
 )
 from aviy.training.engine import (
     load_checkpoint,
+    migrate_legacy_checkpoint,
     resource_report,
     save_checkpoint,
     train_steps,
@@ -27,6 +28,7 @@ __all__ = [
     "l2_regularization",
     "load_checkpoint",
     "load_verified_checkpoint",
+    "migrate_legacy_checkpoint",
     "pretrain_base_model",
     "resource_report",
     "save_checkpoint",
