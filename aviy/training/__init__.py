@@ -1,5 +1,12 @@
 """Public training utilities."""
 
+from aviy.training.authorization import (
+    TrainingApprovalAuthority,
+    TrainingApprovalHandle,
+    TrainingApprovalScope,
+    fingerprint_prepared_dataset,
+    training_configuration_fingerprint,
+)
 from aviy.training.checkpoints import (
     atomic_save_checkpoint,
     load_verified_checkpoint,
@@ -21,10 +28,14 @@ from aviy.training.schedules import warmup_cosine_scheduler
 
 __all__ = [
     "ExperimentTracker",
+    "TrainingApprovalAuthority",
+    "TrainingApprovalHandle",
+    "TrainingApprovalScope",
     "atomic_save_checkpoint",
     "build_optimizer",
     "causal_language_model_loss",
     "clip_gradients",
+    "fingerprint_prepared_dataset",
     "l2_regularization",
     "load_checkpoint",
     "load_verified_checkpoint",
@@ -33,6 +44,7 @@ __all__ = [
     "resource_report",
     "save_checkpoint",
     "train_steps",
+    "training_configuration_fingerprint",
     "verify_checkpoint",
     "warmup_cosine_scheduler",
     "write_training_report",

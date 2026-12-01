@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+import secrets
+from pathlib import Path
 from typing import cast
 
 import pytest
@@ -32,16 +33,14 @@ from aviy.learning.instruction import (
     InstructionRecord,
     evaluate_alignment,
     prepare_instruction_dataset,
+    sft_training_configuration,
     train_supervised_finetuning,
 )
 from aviy.memory.store import MemoryStore
 from aviy.models.base_model import AviyBaseLM, BaseModelConfig
 from aviy.tokenizer.bpe import ByteBPETokenizer
 from aviy.training import checkpoints as checkpoint_module
-from aviy.training.authorization import (
-    TrainingAuthorization,
-    fingerprint_prepared_dataset,
-)
+from tests.training_approval_helpers import make_approval
 
 
 def make_suite() -> BenchmarkSuite:
@@ -247,14 +246,30 @@ def make_instruction_dataset():
     return prepare_instruction_dataset(records, allowed_licenses=["CC-BY-4.0"], seed=42)
 
 
-def sft_test_authorization(dataset) -> TrainingAuthorization:
-    return TrainingAuthorization(
-        stage="supervised_finetuning",
-        dataset_fingerprint=fingerprint_prepared_dataset(dataset),
-        approver="synthetic-test",
-        authorized_at=datetime.now(UTC).isoformat(),
-        evidence_reference="test://synthetic-sft-fixture",
+def sft_test_authorization(
+    dataset, tmp_path=None, *, tokenizer=None, model=None, maximum_length=128,
+    batch_size=4, seed=42, learning_rate=1e-5,
+):
+    """Create a unique, synthetic-only authority for one exact SFT scope."""
+    import tempfile
+
+    tokenizer = tokenizer or ByteBPETokenizer()
+    model = model or make_model()
+    if tmp_path is None:
+        tmp_path = Path(tempfile.mkdtemp(prefix="aviy-test-approval-"))
+    else:
+        tmp_path = Path(tmp_path) / f"approval-{secrets.token_hex(8)}"
+    from aviy.learning.instruction import _tokenizer_fingerprint
+
+    config = sft_training_configuration(
+        model, tokenizer, dataset, learning_rate=learning_rate,
+        maximum_length=maximum_length, batch_size=batch_size, seed=seed,
+        device_name="cpu",
     )
+    return make_approval(
+        tmp_path, dataset, "supervised_finetuning", config,
+        _tokenizer_fingerprint(tokenizer),
+    )[0]
 
 
 def test_instruction_preparation_uses_approved_governed_data() -> None:
@@ -267,40 +282,34 @@ def test_instruction_preparation_uses_approved_governed_data() -> None:
 
 @pytest.mark.parametrize("authorization_kind", ["missing", "wrong_stage", "stale_dataset"])
 def test_instruction_sft_rejects_missing_or_mismatched_authorization(
-    authorization_kind: str,
+    tmp_path, authorization_kind: str,
 ) -> None:
     dataset = make_instruction_dataset()
-    valid = sft_test_authorization(dataset)
-
     if authorization_kind == "missing":
         authorization = None
     elif authorization_kind == "wrong_stage":
-        authorization = TrainingAuthorization(
-            stage="tokenizer_training",
-            dataset_fingerprint=valid.dataset_fingerprint,
-            approver="synthetic-test",
-            authorized_at=datetime.now(UTC).isoformat(),
-            evidence_reference="test://wrong-stage",
-        )
+        authorization = make_approval(
+            tmp_path / "wrong-stage", dataset, "tokenizer_training",
+            {"vocabulary_size": 256, "minimum_pair_frequency": 2,
+             "tokenizer_format": "aviy-byte-bpe-v1", "normalization": "NFC"},
+            tokenizer_fingerprint="0" * 64,
+        )[0]
     else:
-        authorization = TrainingAuthorization(
-            stage="supervised_finetuning",
-            dataset_fingerprint="0" * 64,
-            approver="synthetic-test",
-            authorized_at=datetime.now(UTC).isoformat(),
-            evidence_reference="test://stale-dataset",
-        )
+        changed = make_instruction_dataset()
+        changed = type(changed)(records=changed.records[:-1], audit=changed.audit)
+        authorization = sft_test_authorization(changed, tmp_path)
 
     with pytest.raises(PermissionError):
         train_supervised_finetuning(
             make_model(),
             ByteBPETokenizer(),
             dataset,
+            maximum_length=32,
             authorization=authorization,
         )
 
 
-def test_instruction_sft_updates_model_using_training_split_only() -> None:
+def test_instruction_sft_updates_model_using_training_split_only(tmp_path) -> None:
     dataset = make_instruction_dataset()
     tokenizer = ByteBPETokenizer.train(
         [f"Question {i} Answer {i}" for i in range(30)],
@@ -315,7 +324,8 @@ def test_instruction_sft_updates_model_using_training_split_only() -> None:
         epochs=1,
         maximum_length=32,
 
-        authorization=sft_test_authorization(dataset),
+        authorization=sft_test_authorization(dataset, tmp_path, tokenizer=tokenizer,
+                                             model=model, maximum_length=32),
     )
     optimization_steps = report["optimization_steps"]
     assert isinstance(optimization_steps, int)
@@ -353,7 +363,7 @@ def test_instruction_dataset_rejects_unapproved_source() -> None:
     with pytest.raises(ValueError, match="audit"):
         train_supervised_finetuning(make_model(), ByteBPETokenizer(), dataset)
 
-def test_instruction_sft_reports_response_only_and_validation_losses() -> None:
+def test_instruction_sft_reports_response_only_and_validation_losses(tmp_path) -> None:
     dataset = make_instruction_dataset()
     tokenizer = ByteBPETokenizer.train(
         [f"Question {i} Answer {i}" for i in range(30)],
@@ -370,7 +380,8 @@ def test_instruction_sft_reports_response_only_and_validation_losses() -> None:
         batch_size=4,
         seed=42,
 
-        authorization=sft_test_authorization(dataset),
+        authorization=sft_test_authorization(dataset, tmp_path, tokenizer=tokenizer,
+                                             model=model, maximum_length=32, batch_size=4),
     )
 
     assert report["response_only_loss"] is True
@@ -391,6 +402,10 @@ def test_instruction_sft_checkpoint_resumes_at_next_epoch(tmp_path) -> None:
     checkpoint = tmp_path / "instruction_sft.pt"
 
     first_model = make_model()
+    authorization = sft_test_authorization(
+        dataset, tmp_path, tokenizer=tokenizer, model=first_model,
+        maximum_length=32, batch_size=4,
+    )
     first = train_supervised_finetuning(
         first_model,
         tokenizer,
@@ -401,7 +416,7 @@ def test_instruction_sft_checkpoint_resumes_at_next_epoch(tmp_path) -> None:
         seed=42,
         checkpoint_path=checkpoint,
 
-        authorization=sft_test_authorization(dataset),
+        authorization=authorization,
     )
 
     assert first["completed_epochs"] == 1
@@ -420,7 +435,7 @@ def test_instruction_sft_checkpoint_resumes_at_next_epoch(tmp_path) -> None:
         checkpoint_path=checkpoint,
         resume_from_checkpoint=checkpoint,
 
-        authorization=sft_test_authorization(dataset),
+        authorization=authorization,
     )
 
     assert resumed["resumed_from_epoch"] == 1
@@ -430,6 +445,42 @@ def test_instruction_sft_checkpoint_resumes_at_next_epoch(tmp_path) -> None:
     assert cast(int, resumed["response_tokens_seen"]) > cast(
         int, first["response_tokens_seen"]
     )
+
+
+def test_instruction_sft_revocation_blocks_checkpoint_resume_before_restore(tmp_path) -> None:
+    dataset = make_instruction_dataset()
+    tokenizer = ByteBPETokenizer.train(
+        [f"Question {i} Answer {i}" for i in range(30)], vocabulary_size=256
+    )
+    initial_model = make_model()
+    config = sft_training_configuration(
+        initial_model, tokenizer, dataset, learning_rate=1e-5,
+        maximum_length=32, batch_size=4, seed=42,
+        device_name="cpu",
+    )
+    from aviy.learning.instruction import _tokenizer_fingerprint
+
+    approval, authority, _, revoker, _ = make_approval(
+        tmp_path / "revocable-approval", dataset, "supervised_finetuning", config,
+        _tokenizer_fingerprint(tokenizer),
+    )
+    checkpoint = tmp_path / "revoked-resume.pt"
+    train_supervised_finetuning(
+        initial_model, tokenizer, dataset, epochs=1, maximum_length=32,
+        batch_size=4, seed=42, checkpoint_path=checkpoint,
+        authorization=approval,
+    )
+    authority.revoke(approval.approval_id, actor_token=revoker)
+
+    resumed_model = make_model()
+    before = {name: tensor.detach().clone() for name, tensor in resumed_model.state_dict().items()}
+    with pytest.raises(PermissionError, match="revoked"):
+        train_supervised_finetuning(
+            resumed_model, tokenizer, dataset, epochs=2, maximum_length=32,
+            batch_size=4, seed=42, checkpoint_path=checkpoint,
+            resume_from_checkpoint=checkpoint, authorization=approval,
+        )
+    assert all(torch.equal(before[name], tensor) for name, tensor in resumed_model.state_dict().items())
 
 
 @pytest.mark.parametrize(
@@ -450,6 +501,9 @@ def test_instruction_sft_rejects_corrupt_resume_metadata_before_restore(
         vocabulary_size=256,
     )
     checkpoint = tmp_path / "instruction_sft_corrupt.pt"
+    authorization = sft_test_authorization(
+        dataset, tmp_path, tokenizer=tokenizer, maximum_length=32, batch_size=4
+    )
 
     train_supervised_finetuning(
         make_model(),
@@ -461,7 +515,7 @@ def test_instruction_sft_rejects_corrupt_resume_metadata_before_restore(
         seed=42,
         checkpoint_path=checkpoint,
 
-        authorization=sft_test_authorization(dataset),
+        authorization=authorization,
     )
 
     payload = checkpoint_module.load_verified_checkpoint(
@@ -503,7 +557,7 @@ def test_instruction_sft_rejects_corrupt_resume_metadata_before_restore(
             checkpoint_path=checkpoint,
             resume_from_checkpoint=checkpoint,
 
-            authorization=sft_test_authorization(dataset),
+            authorization=authorization,
         )
 
 
@@ -525,7 +579,8 @@ def test_instruction_sft_rejects_incompatible_resume_settings(tmp_path) -> None:
         seed=42,
         checkpoint_path=checkpoint,
 
-        authorization=sft_test_authorization(dataset),
+        authorization=sft_test_authorization(dataset, tmp_path, tokenizer=tokenizer,
+                                             maximum_length=32, batch_size=4),
     )
 
     with pytest.raises(ValueError, match="incompatible"):
@@ -540,7 +595,8 @@ def test_instruction_sft_rejects_incompatible_resume_settings(tmp_path) -> None:
             checkpoint_path=checkpoint,
             resume_from_checkpoint=checkpoint,
 
-            authorization=sft_test_authorization(dataset),
+            authorization=sft_test_authorization(dataset, tmp_path, tokenizer=tokenizer,
+                                                 maximum_length=32, batch_size=8),
         )
 
 

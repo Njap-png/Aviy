@@ -283,10 +283,12 @@ class ByteBPETokenizer:
         minimum_pair_frequency: int = 2,
         authorization: object | None = None,
     ) -> ByteBPETokenizer:
-        """Train from a passing dataset only with matching explicit authorization."""
+        """Train only with a signed approval for this dataset and tokenizer config."""
         from aviy.training.authorization import (
+            TrainingApprovalHandle,
             fingerprint_prepared_dataset,
             require_training_authorization,
+            validate_prepared_dataset_sources,
         )
 
         if not dataset.audit.passed:
@@ -296,10 +298,28 @@ class ByteBPETokenizer:
         ]
         if not training_texts:
             raise ValueError("The audited dataset has no training-split records")
+        if not isinstance(authorization, TrainingApprovalHandle):
+            raise PermissionError("A durable, verified tokenizer approval is required.")
+        validate_prepared_dataset_sources(
+            dataset,
+            authorization.authority.source_registry,
+            authorization.authority.corpus_manifest,
+        )
+        training_configuration = {
+            "vocabulary_size": vocabulary_size,
+            "minimum_pair_frequency": minimum_pair_frequency,
+            "tokenizer_format": "aviy-byte-bpe-v1",
+            "normalization": "NFC",
+        }
+        expected_scope = authorization.authority.build_scope(
+            stage="tokenizer_training",
+            dataset_fingerprint=fingerprint_prepared_dataset(dataset),
+            tokenizer_fingerprint=None,
+            training_configuration=training_configuration,
+        )
         require_training_authorization(
             authorization,
-            expected_stage="tokenizer_training",
-            expected_fingerprint=fingerprint_prepared_dataset(dataset),
+            expected_scope=expected_scope,
         )
         return cls.train(
             training_texts,

@@ -24,9 +24,10 @@ from aviy.math.reproducibility import set_seed
 from aviy.models.base_model import validate_tokenizer_compatibility
 from aviy.tokenizer.bpe import ByteBPETokenizer
 from aviy.training.authorization import (
-    TrainingAuthorization,
+    TrainingApprovalHandle,
     fingerprint_prepared_dataset,
     require_training_authorization,
+    validate_prepared_dataset_sources,
 )
 from aviy.training.engine import load_checkpoint, save_checkpoint
 from aviy.training.losses import causal_language_model_loss
@@ -268,6 +269,32 @@ def _model_config_fingerprint(config: object) -> str:
     return _fingerprint(vars(config))
 
 
+def sft_training_configuration(
+    model: nn.Module,
+    tokenizer: ByteBPETokenizer,
+    dataset: PreparedInstructionDataset,
+    *,
+    learning_rate: float,
+    maximum_length: int,
+    batch_size: int,
+    seed: int,
+    device_name: str,
+) -> dict[str, object]:
+    config = getattr(model, "config", None)
+    if config is None:
+        raise TypeError("Model must expose a compatible config")
+    return {
+        "learning_rate": float(learning_rate),
+        "maximum_length": maximum_length,
+        "batch_size": batch_size,
+        "seed": seed,
+        "device_name": device_name,
+        "dataset_fingerprint": _dataset_fingerprint(dataset),
+        "tokenizer_fingerprint": _tokenizer_fingerprint(tokenizer),
+        "model_config_fingerprint": _model_config_fingerprint(config),
+    }
+
+
 def _validate_training_integer(name: str, value: object, minimum: int) -> None:
     if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
         raise ValueError(f"{name} must be an integer greater than or equal to {minimum}")
@@ -331,7 +358,7 @@ def train_supervised_finetuning(
     seed: int = 42,
     checkpoint_path: str | Path | None = None,
     resume_from_checkpoint: str | Path | None = None,
-    authorization: TrainingAuthorization | None = None,
+    authorization: TrainingApprovalHandle | None = None,
 ) -> dict[str, object]:
     """Train with response-only loss after explicit dataset-bound authorization."""
     _validate_training_integer("epochs", epochs, 1)
@@ -348,11 +375,6 @@ def train_supervised_finetuning(
         raise ValueError("learning_rate must be finite and positive")
     if not dataset.audit.passed:
         raise ValueError("Instruction dataset audit did not pass")
-    require_training_authorization(
-        authorization,
-        expected_stage="supervised_finetuning",
-        expected_fingerprint=_dataset_fingerprint(dataset),
-    )
     if resume_from_checkpoint is not None and checkpoint_path is None:
         raise ValueError("checkpoint_path is required when resuming training")
 
@@ -383,22 +405,36 @@ def train_supervised_finetuning(
     if not parameters:
         raise ValueError("Model has no trainable parameters")
 
+    training_settings = sft_training_configuration(
+        model,
+        tokenizer,
+        dataset,
+        learning_rate=learning_rate,
+        maximum_length=maximum_length,
+        batch_size=batch_size,
+        seed=seed,
+        device_name=device_name,
+    )
+    if not isinstance(authorization, TrainingApprovalHandle):
+        raise PermissionError("A durable, verified SFT approval is required.")
+    validate_prepared_dataset_sources(
+        dataset,
+        authorization.authority.source_registry,
+        authorization.authority.corpus_manifest,
+    )
+    expected_scope = authorization.authority.build_scope(
+        stage="supervised_finetuning",
+        dataset_fingerprint=_dataset_fingerprint(dataset),
+        tokenizer_fingerprint=_tokenizer_fingerprint(tokenizer),
+        training_configuration=training_settings,
+    )
+    approval_receipt = require_training_authorization(
+        authorization, expected_scope=expected_scope
+    )
+
     device = torch.device(device_name)
     model.to(device)
     optimizer = torch.optim.AdamW(parameters, lr=float(learning_rate))
-
-    dataset_hash = _dataset_fingerprint(dataset)
-    tokenizer_hash = _tokenizer_fingerprint(tokenizer)
-    config_hash = _model_config_fingerprint(config)
-    training_settings = {
-        "learning_rate": float(learning_rate),
-        "maximum_length": maximum_length,
-        "batch_size": batch_size,
-        "seed": seed,
-        "dataset_fingerprint": dataset_hash,
-        "tokenizer_fingerprint": tokenizer_hash,
-        "model_config_fingerprint": config_hash,
-    }
 
     batches_per_epoch = math.ceil(len(train_examples) / batch_size)
 
@@ -419,6 +455,8 @@ def train_supervised_finetuning(
         saved_settings = metadata["sft"].get("training_settings")
         if saved_settings != training_settings:
             raise ValueError("Checkpoint is incompatible with this dataset or training configuration")
+        if metadata.get("training_approval") != approval_receipt:
+            raise PermissionError("Checkpoint was created under a different training approval.")
 
         completed = metadata["sft"].get("completed_epochs")
         if (
@@ -456,7 +494,8 @@ def train_supervised_finetuning(
             optimizer=optimizer,
             map_location=device,
             expected_metadata={
-                "sft": {"training_settings": training_settings}
+                "sft": {"training_settings": training_settings},
+                "training_approval": approval_receipt,
             },
         )
         start_epoch = completed
@@ -529,7 +568,8 @@ def train_supervised_finetuning(
                             "completed_epochs": epoch + 1,
                             "training_settings": training_settings,
                             "response_tokens_seen": response_tokens_seen,
-                        }
+                        },
+                        "training_approval": approval_receipt,
                     },
                 )
     finally:

@@ -1,6 +1,5 @@
 import tempfile
 import unittest
-from datetime import UTC, datetime
 from pathlib import Path
 
 import torch
@@ -13,10 +12,7 @@ from aviy.models.base_model import (
 )
 from aviy.tokenizer import ByteBPETokenizer
 from aviy.training import train_steps
-from aviy.training.authorization import (
-    TrainingAuthorization,
-    fingerprint_prepared_dataset,
-)
+from tests.training_approval_helpers import make_approval
 
 
 class TokenizerTests(unittest.TestCase):
@@ -69,26 +65,22 @@ class TokenizerTests(unittest.TestCase):
         from aviy.data.pipeline import prepare_dataset
 
         audited = prepare_dataset(records, allowed_licenses=["CC-BY-4.0"], seed=42)
-        valid_timestamp = datetime.now(UTC).isoformat()
-        fingerprint = fingerprint_prepared_dataset(audited)
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        config = {"vocabulary_size": 300, "minimum_pair_frequency": 1,
+                  "tokenizer_format": "aviy-byte-bpe-v1", "normalization": "NFC"}
         invalid_authorizations = (
             None,
-            TrainingAuthorization(
-                stage="supervised_finetuning",
-                dataset_fingerprint=fingerprint,
-                approver="synthetic-test",
-                authorized_at=valid_timestamp,
-                evidence_reference="test://wrong-stage",
-            ),
-            TrainingAuthorization(
-                stage="tokenizer_training",
-                dataset_fingerprint="0" * 64,
-                approver="synthetic-test",
-                authorized_at=valid_timestamp,
-                evidence_reference="test://stale-dataset",
-            ),
+            make_approval(root / "wrong", audited, "supervised_finetuning", config,
+                          tokenizer_fingerprint="0" * 64)[0],
+            make_approval(root / "stale", prepare_dataset(
+                records + [DatasetRecord(text="extra synthetic", source_id="fixture",
+                    license="CC-BY-4.0", approved_for_training=True, source_uri="test://fixture")],
+                allowed_licenses=["CC-BY-4.0"], seed=42), "tokenizer_training", config)[0],
         )
 
+        authorization = None
         for authorization in invalid_authorizations:
             with (
                 self.subTest(authorization=authorization),
@@ -100,6 +92,9 @@ class TokenizerTests(unittest.TestCase):
                         minimum_pair_frequency=1,
                         authorization=authorization,
                     )
+        authorization = None
+        invalid_authorizations = ()
+        temporary.cleanup()
 
     def test_trains_from_audited_training_split(self):
         records = [
@@ -125,13 +120,11 @@ class TokenizerTests(unittest.TestCase):
             from aviy.data.pipeline import prepare_dataset
 
             audited = prepare_dataset(records, allowed_licenses=["CC-BY-4.0"], seed=42)
-            authorization = TrainingAuthorization(
-                stage="tokenizer_training",
-                dataset_fingerprint=fingerprint_prepared_dataset(audited),
-                approver="synthetic-test",
-                authorized_at=datetime.now(UTC).isoformat(),
-                evidence_reference="test://synthetic-tokenizer-fixture",
-            )
+            authorization = make_approval(
+                Path(directory) / "authority", audited, "tokenizer_training",
+                {"vocabulary_size": 300, "minimum_pair_frequency": 1,
+                 "tokenizer_format": "aviy-byte-bpe-v1", "normalization": "NFC"},
+            )[0]
             tokenizer = ByteBPETokenizer.train_from_prepared_dataset(
                 audited,
                 vocabulary_size=300,
