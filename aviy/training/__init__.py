@@ -31,6 +31,7 @@ from aviy.training.execution import (
     TrainingJobCoordinator,
     TrainingJobEvent,
     TrainingJobRecord,
+    TrainingJobRecoveryAssessment,
     TrainingJobRegistry,
 )
 from aviy.training.experiments import ExperimentTracker
@@ -52,6 +53,7 @@ __all__ = [
     "TrainingJobCoordinator",
     "TrainingJobEvent",
     "TrainingJobRecord",
+    "TrainingJobRecoveryAssessment",
     "TrainingJobRegistry",
     "atomic_save_checkpoint",
     "build_optimizer",
