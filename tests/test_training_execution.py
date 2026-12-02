@@ -589,11 +589,17 @@ def test_stale_job_assessment_is_read_only_and_classifies_recovery_paths(
         connection.execute(
             """
             UPDATE training_jobs
-            SET checkpoint_digest = ?, checkpoint_step = ?,
+            SET checkpoint_path = ?, checkpoint_digest = ?, checkpoint_step = ?,
                 checkpoint_contract_fingerprint = ?
             WHERE job_id = ?
             """,
-            (_digest("checkpoint"), 17, paused_ready.fingerprint, paused_ready.job_id),
+            (
+                "checkpoint.pt",
+                _digest("checkpoint"),
+                17,
+                paused_ready.fingerprint,
+                paused_ready.job_id,
+            ),
         )
 
     before_states = {
