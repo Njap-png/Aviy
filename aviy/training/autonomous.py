@@ -43,6 +43,19 @@ _STAGES = {"base_pretraining", "tokenizer_training", "supervised_finetuning"}
 _UNRESOLVED_SOURCE_MARKERS = (
     "fineweb", "dolly", "openwebmath", "the stack", "common corpus"
 )
+MAX_SOURCE_DISCOVERERS = 16
+MAX_CANDIDATES_PER_DISCOVERER = 500
+MAX_DISCOVERED_CANDIDATES = 1000
+_SOURCE_REGISTRY_FIELDS = (
+    "source_id", "source_name", "source_type", "source_category",
+    "source_uri", "revision", "language", "jurisdiction", "license_id",
+    "rights_status", "restrictions", "public_domain_status",
+    "public_domain_jurisdiction", "public_domain_basis",
+)
+_REQUIRED_SOURCE_REGISTRY_FIELDS = (
+    "source_id", "source_category", "source_uri", "revision",
+    "language", "jurisdiction", "license_id", "rights_status", "restrictions",
+)
 _ALLOWED_TOP_LEVEL = {
     "schema", "policy_id", "version", "permitted_source_categories",
     "allowed_jurisdictions", "allowed_download_hosts", "required_evidence", "stages",
@@ -289,8 +302,14 @@ class AutonomousTrainingAuthority:
         signed policy controls allowed hosts, while intake and candidate
         preparation remain delegated to their existing services.
         """
-        if not isinstance(discoverers, tuple) or not discoverers:
-            raise ValueError("At least one configured source discoverer is required.")
+        if (
+            not isinstance(discoverers, tuple)
+            or not discoverers
+            or len(discoverers) > MAX_SOURCE_DISCOVERERS
+        ):
+            raise ValueError(
+                f"Provide between 1 and {MAX_SOURCE_DISCOVERERS} configured source discoverers."
+            )
         if not callable(evidence_collector):
             raise TypeError("A configured evidence collector is required.")
         from aviy.data_ingestion.candidate_service import prepare_ingestion_candidates
@@ -302,8 +321,12 @@ class AutonomousTrainingAuthority:
             if not callable(discover):
                 raise TypeError("Every source discoverer must provide discover().")
             candidates = discover()
-            if not isinstance(candidates, (tuple, list)):
-                raise TypeError("Source discoverer must return a bounded sequence.")
+            if (
+                not isinstance(candidates, (tuple, list))
+                or len(candidates) > MAX_CANDIDATES_PER_DISCOVERER
+                or len(results) + len(candidates) > MAX_DISCOVERED_CANDIDATES
+            ):
+                raise ValueError("Source discovery exceeded the configured candidate limits.")
             for candidate in candidates:
                 if not isinstance(candidate, Mapping):
                     results.append({"status": "quarantined", "reason": "invalid_candidate"})
@@ -519,8 +542,13 @@ class AutonomousTrainingAuthority:
             return ["source_registry_duplicate_entries"]
         registration = matches[0]
         if any(
+            field not in registration or field not in source
+            for field in _REQUIRED_SOURCE_REGISTRY_FIELDS
+        ):
+            return ["source_registry_metadata_incomplete"]
+        if any(
             registration.get(field) != source.get(field)
-            for field in ("source_uri", "revision", "license_id")
+            for field in _SOURCE_REGISTRY_FIELDS
         ):
             return ["source_registry_conflict"]
         if registration.get("approval_status") in {"rejected", "blocked"}:
