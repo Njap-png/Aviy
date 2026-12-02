@@ -459,6 +459,81 @@ def load_governed_training_authorization(
     return authorization
 
 
+def discover_prepare_and_authorize(
+    discoverers: tuple[Any, ...],
+    *,
+    authority: AutonomousTrainingAuthority,
+    evidence_collector: Any,
+    stage: TrainingStage,
+    ingestion_root: str | Path,
+    candidate_root: str | Path,
+    output_root: str | Path,
+    tokenizer_fingerprint: str | None,
+    training_configuration: dict[str, Any],
+    seed: int = 42,
+    expires_in_seconds: int = 3600,
+) -> tuple[dict[str, Any], ...]:
+    """Run discovery through machine authorization without launching training."""
+    if stage == "base_pretraining":
+        raise PermissionError(
+            "Base pretraining requires the existing human legal-review approval path."
+        )
+    if stage not in {"tokenizer_training", "supervised_finetuning"}:
+        raise ValueError("Unsupported autonomous training stage.")
+    discovered = authority.discover_and_prepare(
+        discoverers,
+        evidence_collector=evidence_collector,
+        stage=stage,
+        ingestion_root=ingestion_root,
+        candidate_root=candidate_root,
+    )
+    results: list[dict[str, Any]] = []
+    for item in discovered:
+        if item.get("status") != "prepared_for_governance_review":
+            results.append(item)
+            continue
+        source = item.get("source_metadata")
+        evidence = item.get("verified_evidence")
+        candidate_package = item.get("candidate_package")
+        output_directory = (
+            candidate_package.get("output_directory")
+            if isinstance(candidate_package, dict)
+            else None
+        )
+        try:
+            if not isinstance(source, Mapping) or not isinstance(evidence, Mapping):
+                raise PermissionError("Discovery result is missing verified source evidence.")
+            if not isinstance(output_directory, str) or not output_directory:
+                raise PermissionError("Discovery result is missing its candidate package path.")
+            package = prepare_governed_training_package(
+                output_directory,
+                authority=authority,
+                source=source,
+                evidence=evidence,
+                stage=stage,
+                tokenizer_fingerprint=tokenizer_fingerprint,
+                training_configuration=training_configuration,
+                output_root=output_root,
+                ingestion_root=ingestion_root,
+                seed=seed,
+                expires_in_seconds=expires_in_seconds,
+            )
+            results.append({
+                "status": package.status,
+                "stage": stage,
+                "source_id": package.source_id,
+                "package": package,
+            })
+        except (OSError, ValueError, TypeError, PermissionError, RuntimeError) as exc:
+            results.append({
+                "status": "quarantined",
+                "stage": stage,
+                "source_id": source.get("source_id") if isinstance(source, Mapping) else None,
+                "reason": f"dataset_authorization_failed:{type(exc).__name__}",
+            })
+    return tuple(results)
+
+
 def prepare_governed_training_package(
     candidate_package: str | Path,
     *,
