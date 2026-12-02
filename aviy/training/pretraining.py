@@ -397,8 +397,15 @@ def pretrain_base_model(
                 operation=run_training,
             )
 
+    job_record = (
+        job_registry.get(execution_guard.contract.job_id)
+        if job_registry is not None
+        else None
+    )
     report.update(
         {
+            "training_job_id": execution_guard.contract.job_id,
+            "training_job_state": job_record.state if job_record is not None else None,
             "training_stage": "base_pretraining",
             "dataset_fingerprint": fingerprint,
             "tokenizer_vocabulary_size": tokenizer.vocabulary_size,
