@@ -233,6 +233,20 @@ class TrainingJobRecord:
     checkpoint_contract_fingerprint: str | None = None
 
 
+@dataclass(frozen=True)
+class TrainingJobEvent:
+    """Safe operational event; it is not a cryptographic audit record."""
+
+    event_id: int
+    job_id: str
+    event_type: str
+    from_state: str | None
+    to_state: str | None
+    occurred_at: str
+    checkpoint_digest: str | None = None
+    checkpoint_step: int | None = None
+
+
 class TrainingJobRegistry:
     """SQLite-backed lifecycle registry with atomic transitions and duplicate protection."""
 
@@ -290,6 +304,64 @@ class TrainingJobRegistry:
                     connection.execute(
                         f"ALTER TABLE training_jobs ADD COLUMN {name} {declaration}"
                     )
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS training_job_events (
+                    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    job_id TEXT NOT NULL REFERENCES training_jobs(job_id),
+                    event_type TEXT NOT NULL,
+                    from_state TEXT,
+                    to_state TEXT,
+                    occurred_at TEXT NOT NULL,
+                    checkpoint_digest TEXT,
+                    checkpoint_step INTEGER
+                )
+                """
+            )
+            connection.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_training_job_events_job_id_event_id
+                ON training_job_events(job_id, event_id)
+                """
+            )
+
+    @staticmethod
+    def _insert_event(
+        connection: sqlite3.Connection,
+        *,
+        job_id: str,
+        event_type: str,
+        from_state: str | None,
+        to_state: str | None,
+        occurred_at: str,
+        checkpoint_digest: str | None = None,
+        checkpoint_step: int | None = None,
+    ) -> None:
+        """Append one allowlisted operational event in the caller's transaction."""
+        if event_type not in {
+            "job_registered",
+            "state_transition",
+            "checkpoint_recorded",
+            "resume_reserved",
+        }:
+            raise ValueError("Unsupported training job event type")
+        connection.execute(
+            """
+            INSERT INTO training_job_events (
+                job_id, event_type, from_state, to_state, occurred_at,
+                checkpoint_digest, checkpoint_step
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                job_id,
+                event_type,
+                from_state,
+                to_state,
+                occurred_at,
+                checkpoint_digest,
+                checkpoint_step,
+            ),
+        )
 
     def register(self, contract: TrainingJobContract) -> TrainingJobRecord:
         now = _utc_now()
@@ -314,6 +386,14 @@ class TrainingJobRegistry:
                         now,
                         now,
                     ),
+                )
+                self._insert_event(
+                    connection,
+                    job_id=contract.job_id,
+                    event_type="job_registered",
+                    from_state=None,
+                    to_state="authorized_not_started",
+                    occurred_at=now,
                 )
                 connection.commit()
             except sqlite3.IntegrityError as exc:
@@ -352,6 +432,44 @@ class TrainingJobRegistry:
                 (limit,),
             ).fetchall()
         return tuple(self._record(row) for row in rows)
+
+    def list_events(
+        self, job_id: str, *, limit: int = 100
+    ) -> tuple[TrainingJobEvent, ...]:
+        """Return a bounded chronological snapshot of one job's operational events."""
+        if not isinstance(job_id, str) or not job_id.strip():
+            raise ValueError("job_id must be a non-empty string")
+        if (
+            isinstance(limit, bool)
+            or not isinstance(limit, int)
+            or not 1 <= limit <= 1000
+        ):
+            raise ValueError("limit must be an integer between 1 and 1000")
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT event_id, job_id, event_type, from_state, to_state,
+                       occurred_at, checkpoint_digest, checkpoint_step
+                FROM training_job_events
+                WHERE job_id = ?
+                ORDER BY event_id ASC
+                LIMIT ?
+                """,
+                (job_id, limit),
+            ).fetchall()
+        return tuple(
+            TrainingJobEvent(
+                event_id=row["event_id"],
+                job_id=row["job_id"],
+                event_type=row["event_type"],
+                from_state=row["from_state"],
+                to_state=row["to_state"],
+                occurred_at=row["occurred_at"],
+                checkpoint_digest=row["checkpoint_digest"],
+                checkpoint_step=row["checkpoint_step"],
+            )
+            for row in rows
+        )
 
     def record_checkpoint(
         self,
@@ -403,6 +521,16 @@ class TrainingJobRegistry:
                     raise ValueError(
                         "Checkpoint does not match a checkpointing registered job"
                     )
+                self._insert_event(
+                    connection,
+                    job_id=contract.job_id,
+                    event_type="checkpoint_recorded",
+                    from_state="checkpointing",
+                    to_state="checkpointing",
+                    occurred_at=_utc_now(),
+                    checkpoint_digest=checkpoint_digest,
+                    checkpoint_step=step,
+                )
                 connection.commit()
             except Exception:
                 connection.rollback()
@@ -469,6 +597,16 @@ class TrainingJobRegistry:
                 )
                 if cursor.rowcount != 1:
                     raise ValueError("Paused job state changed during resume validation")
+                self._insert_event(
+                    connection,
+                    job_id=contract.job_id,
+                    event_type="resume_reserved",
+                    from_state="paused",
+                    to_state="validating",
+                    occurred_at=_utc_now(),
+                    checkpoint_digest=record.checkpoint_digest,
+                    checkpoint_step=record.checkpoint_step,
+                )
                 connection.commit()
             except Exception:
                 connection.rollback()
@@ -506,6 +644,14 @@ class TrainingJobRegistry:
                 )
                 if cursor.rowcount != 1:
                     raise ValueError("Training job is missing or its state changed concurrently")
+                self._insert_event(
+                    connection,
+                    job_id=job_id,
+                    event_type="state_transition",
+                    from_state=expected_state,
+                    to_state=new_state,
+                    occurred_at=_utc_now(),
+                )
                 connection.commit()
             except Exception:
                 connection.rollback()
