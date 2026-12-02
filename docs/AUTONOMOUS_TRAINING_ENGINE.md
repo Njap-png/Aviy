@@ -69,6 +69,12 @@ applicable record screens pass.
 
 FineWeb, FineWeb-2, Dolly, OpenWebMath, The Stack, and Common Corpus are
 explicitly blocked by name while unresolved. The engine does not update the
-production source registry or corpus manifest. Machine authorization binds
-the live source-registry digest and quarantines a conflicting registration.
+production source registry or corpus manifest. Machine authorization requires
+exactly one matching source-registry entry approved for training and binds the
+live registry digest. Missing, duplicate, conflicting, pending, blocked, or
+stage-ineligible registrations are quarantined. Base-pretraining policy is
+hard-limited in code to verified public-domain material, regardless of the
+administrator-supplied license list. Its registry entry must also contain the
+jurisdiction-specific human-reviewed rights evidence required by the existing
+approval authority.
 No real-data training was performed as part of this implementation.
