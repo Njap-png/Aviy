@@ -8,6 +8,7 @@ import torch
 from aviy.data.pipeline import DatasetRecord, PreparedDataset, prepare_dataset
 from aviy.models.base_model import AviyBaseLM, BaseModelConfig
 from aviy.tokenizer.bpe import ByteBPETokenizer
+from aviy.training import execution as execution_module
 from aviy.training.pretraining import (
     pretrain_base_model,
     pretraining_training_configuration,
@@ -300,3 +301,44 @@ def test_document_windows_reject_empty_or_single_token_documents():
             batch_size=1,
             context_length=8,
         )
+
+def test_pretraining_rechecks_authorization_before_each_optimizer_step(
+    tmp_path, monkeypatch
+) -> None:
+    dataset = make_dataset()
+    authorization = make_authorization(dataset, tmp_path)
+    model = make_model()
+    checkpoint = tmp_path / "must-not-be-written.pt"
+    original_verify = execution_module.require_training_authorization
+    calls = 0
+
+    def revoke_before_second_step(
+        handle: object, *, expected_scope: execution_module.TrainingApprovalScope
+    ) -> dict[str, object]:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise PermissionError("authorization revoked during execution")
+        return original_verify(handle, expected_scope=expected_scope)
+
+    monkeypatch.setattr(
+        execution_module, "require_training_authorization", revoke_before_second_step
+    )
+
+    with pytest.raises(PermissionError, match="revoked during execution"):
+        pretrain_base_model(
+            model,
+            ByteBPETokenizer(),
+            dataset,
+            steps=2,
+            batch_size=2,
+            device_name="cpu",
+            precision="fp32",
+            checkpoint_path=checkpoint,
+            authorization=authorization,
+        )
+
+    assert calls == 2
+    assert not checkpoint.exists()
+    assert not checkpoint.with_suffix(".pt.sha256").exists()
+

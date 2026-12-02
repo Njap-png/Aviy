@@ -21,6 +21,7 @@ from aviy.training.checkpoints import (
     load_legacy_checkpoint,
     load_verified_checkpoint,
 )
+from aviy.training.execution import TrainingExecutionGuard
 from aviy.training.schedules import warmup_cosine_scheduler
 
 
@@ -47,9 +48,29 @@ def save_checkpoint(
     scaler: Any = None,
     metadata: dict[str, Any] | None = None,
     scheduler: torch.optim.lr_scheduler.LRScheduler | None = None,
-) -> None:
-    if step < 0:
+    execution_guard: TrainingExecutionGuard | None = None,
+) -> str:
+    if isinstance(step, bool) or not isinstance(step, int) or step < 0:
         raise ValueError("Checkpoint step cannot be negative.")
+
+    checkpoint_metadata = dict(metadata) if metadata is not None else {}
+    if execution_guard is None and "aviy_execution" in checkpoint_metadata:
+        raise ValueError("Governed checkpoint metadata requires an execution guard")
+    if execution_guard is not None:
+        execution_guard.verify()
+        if "aviy_execution" in checkpoint_metadata:
+            raise ValueError("Checkpoint metadata cannot override the governed job binding")
+        contract = execution_guard.contract
+        checkpoint_metadata["aviy_execution"] = {
+            "job_id": contract.job_id,
+            "stage": contract.stage,
+            "dataset_fingerprint": contract.dataset_fingerprint,
+            "training_configuration_fingerprint": (
+                contract.training_configuration_fingerprint
+            ),
+            "tokenizer_fingerprint": contract.tokenizer_fingerprint,
+            "contract_fingerprint": contract.fingerprint,
+        }
 
     payload = {
         "format": "aviy-checkpoint-v2",
@@ -59,7 +80,7 @@ def save_checkpoint(
         "scheduler": scheduler.state_dict() if scheduler is not None else {},
         "step": step,
         "seed": seed,
-        "metadata": metadata if metadata is not None else {},
+        "metadata": checkpoint_metadata,
         "python_rng": random.getstate(),
         "torch_rng": torch.get_rng_state(),
         "cuda_rng": torch.cuda.get_rng_state_all()
@@ -78,7 +99,12 @@ def save_checkpoint(
             f"{type(optimizer).__module__}.{type(optimizer).__qualname__}"
         ),
     }
-    atomic_save_checkpoint(path, payload)
+    digest = atomic_save_checkpoint(path, payload)
+    if execution_guard is not None:
+        # A revocation during serialization leaves an authenticated but
+        # unusable artifact; it is never returned as an accepted checkpoint.
+        execution_guard.verify()
+    return digest
 
 
 def migrate_legacy_checkpoint(
@@ -151,8 +177,38 @@ def load_checkpoint(
     scheduler: torch.optim.lr_scheduler.LRScheduler | None = None,
     expected_precision: str | None = None,
     expected_metadata: dict[str, Any] | None = None,
+    execution_guard: TrainingExecutionGuard | None = None,
+    expected_checkpoint_digest: str | None = None,
 ) -> dict[str, Any]:
-    payload = load_verified_checkpoint(path, map_location=map_location)
+    payload = load_verified_checkpoint(
+        path,
+        map_location=map_location,
+        expected_digest=expected_checkpoint_digest,
+    )
+    checkpoint_metadata = payload.get("metadata")
+    if not isinstance(checkpoint_metadata, dict):
+        raise TypeError("Checkpoint metadata must be a dictionary.")
+    governed_binding = checkpoint_metadata.get("aviy_execution")
+    if execution_guard is None:
+        if governed_binding is not None:
+            raise PermissionError("A governed checkpoint requires its execution guard")
+    else:
+        contract = execution_guard.contract
+        expected_binding = {
+            "job_id": contract.job_id,
+            "stage": contract.stage,
+            "dataset_fingerprint": contract.dataset_fingerprint,
+            "training_configuration_fingerprint": (
+                contract.training_configuration_fingerprint
+            ),
+            "tokenizer_fingerprint": contract.tokenizer_fingerprint,
+            "contract_fingerprint": contract.fingerprint,
+        }
+        if governed_binding != expected_binding:
+            raise PermissionError("Checkpoint job-contract identity does not match")
+        # Authentication and immutable identity are checked before live
+        # authorization, and all three precede any state_dict restoration.
+        execution_guard.verify()
 
     expected_model_class = f"{type(model).__module__}.{type(model).__qualname__}"
     if payload["model_class"] != expected_model_class:
@@ -305,6 +361,7 @@ def train_steps(
     scheduler_warmup_steps: int = 0,
     minimum_learning_rate_ratio: float = 0.0,
     checkpoint_metadata: dict[str, Any] | None = None,
+    execution_guard: TrainingExecutionGuard | None = None,
 ) -> dict[str, object]:
     if isinstance(steps, bool) or not isinstance(steps, int) or steps < 1:
         raise ValueError("steps must be a positive integer")
@@ -407,6 +464,8 @@ def train_steps(
     if resume_from_checkpoint is None:
         set_seed(seed)
     else:
+        if execution_guard is not None:
+            execution_guard.verify()
         restored = load_checkpoint(
             resume_from_checkpoint,
             model=model,
@@ -418,6 +477,7 @@ def train_steps(
                 "engine_settings": engine_settings,
                 "workflow": checkpoint_metadata or {},
             },
+            execution_guard=execution_guard,
         )
         start_step = restored["step"]
         seed = restored["seed"]
@@ -470,6 +530,8 @@ def train_steps(
         gradient_norm = nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         if not torch.isfinite(gradient_norm):
             raise FloatingPointError("Non-finite gradient norm")
+        if execution_guard is not None:
+            execution_guard.verify()
         scaler.step(optimizer)
         scaler.update()
         if scheduler is not None:
@@ -480,6 +542,8 @@ def train_steps(
     next_batch_position = (batch_position + steps) % len(batch_cache)
 
     if checkpoint_path is not None:
+        if execution_guard is not None:
+            execution_guard.verify()
         save_checkpoint(
             checkpoint_path,
             model=model,
@@ -494,6 +558,7 @@ def train_steps(
                 "workflow": checkpoint_metadata or {},
                 "engine_settings": engine_settings,
             },
+            execution_guard=execution_guard,
         )
 
     if device.type == "cuda":
