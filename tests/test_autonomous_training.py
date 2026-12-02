@@ -243,7 +243,7 @@ def test_uncertain_or_missing_rights_evidence_is_quarantined(tmp_path, monkeypat
     source = _source()
     evidence = _evidence(evidence_key, machine.evidence_root)
     evidence["underlying_rights"]["status"] = "uncertain"
-    decision = machine.evaluate_source(source, evidence, stage="base_pretraining")
+    decision = machine.evaluate_source(source, evidence, stage="supervised_finetuning")
     assert decision.status == "quarantined"
     assert "evidence_unverified:underlying_rights" in decision.reasons
     with pytest.raises(PermissionError, match="eligible decision"):
@@ -251,8 +251,8 @@ def test_uncertain_or_missing_rights_evidence_is_quarantined(tmp_path, monkeypat
             decision=decision,
             source=source,
             evidence=evidence,
-            dataset=_dataset(stage="base_pretraining"),
-            stage="base_pretraining",
+            dataset=_dataset(stage="supervised_finetuning"),
+            stage="supervised_finetuning",
             tokenizer_fingerprint="1" * 64,
             training_configuration={"optimizer": "synthetic", "steps": 1, "vocabulary_size": 32},
         )
