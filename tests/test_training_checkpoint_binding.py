@@ -432,3 +432,54 @@ def test_checkpoint_registration_failure_fails_job_without_accepting_checkpoint(
     assert record.checkpoint_digest is None
     assert record.failure_reason == "OSError: governed execution failed"
     assert checkpoint.exists()
+
+
+
+def test_caught_interrupt_pauses_only_when_registered_checkpoint_exists(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AVIY_CHECKPOINT_SIGNING_KEY", "90" * 32)
+    registry = execution.TrainingJobRegistry(tmp_path / "interrupt-checkpoint.sqlite3")
+    contract = _contract("interrupt-with-checkpoint")
+    guard = _guard(contract)
+    model, optimizer = _model_and_optimizer()
+    checkpoint = tmp_path / "interrupt-checkpoint.pt"
+
+    def interrupt_after_checkpoint() -> None:
+        registry.transition(
+            contract.job_id,
+            expected_state="running",
+            new_state="checkpointing",
+        )
+        save_checkpoint(
+            checkpoint,
+            model=model,
+            optimizer=optimizer,
+            step=5,
+            seed=42,
+            execution_guard=guard,
+        )
+        registry.record_checkpoint(
+            contract,
+            checkpoint_path=checkpoint,
+            guard=guard,
+        )
+        registry.transition(
+            contract.job_id,
+            expected_state="checkpointing",
+            new_state="running",
+        )
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        execution.TrainingJobCoordinator(registry).execute(
+            guard,
+            interrupt_after_checkpoint,
+        )
+
+    record = registry.get(contract.job_id)
+    assert record is not None
+    assert record.state == "paused"
+    assert record.checkpoint_step == 5
+    assert record.checkpoint_digest is not None
+    assert record.failure_reason is None
