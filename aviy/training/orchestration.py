@@ -1,0 +1,373 @@
+"""Turn an existing technical candidate package into a governed training package.
+
+This module deliberately stops before training. It verifies candidate-package
+integrity and provenance, prepares a deterministic dataset, and delegates all
+eligibility and authorization decisions to the signed autonomous authority.
+It never grants human approval or authorizes base pretraining.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import tempfile
+import uuid
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any, Mapping
+
+from aviy.data.pipeline import (
+    DatasetRecord,
+    PreparedDataset,
+    prepare_dataset,
+    write_jsonl,
+)
+from aviy.training.autonomous import (
+    AutonomousTrainingAuthority,
+    EligibilityDecision,
+    MachineTrainingAuthorization,
+)
+from aviy.training.authorization import TrainingStage, fingerprint_prepared_dataset
+
+
+@dataclass(frozen=True)
+class GovernedTrainingPackage:
+    """Prepared data and machine authorization; no training process is started."""
+
+    status: str
+    package_id: str
+    stage: str
+    source_id: str
+    dataset_fingerprint: str
+    candidate_report_sha256: str
+    dataset_path: Path
+    audit_path: Path
+    receipt_path: Path
+    prepared_dataset: PreparedDataset
+    eligibility: EligibilityDecision
+    authorization: MachineTrainingAuthorization
+
+
+def _sha256_bytes(value: bytes) -> str:
+    return hashlib.sha256(value).hexdigest()
+
+
+def _read_json(path: Path, label: str) -> dict[str, Any]:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise PermissionError(f"{label} is missing or invalid.") from exc
+    if not isinstance(value, dict):
+        raise PermissionError(f"{label} must be a JSON object.")
+    return value
+
+
+def _candidate_file(package_root: Path, filename: str) -> Path:
+    path = (package_root / filename).resolve(strict=True)
+    if not path.is_relative_to(package_root) or not path.is_file():
+        raise PermissionError("Candidate package output escapes its package directory.")
+    return path
+
+
+def _load_candidates(path: Path) -> list[dict[str, Any]]:
+    records: list[dict[str, Any]] = []
+    try:
+        with path.open("r", encoding="utf-8-sig") as stream:
+            for line_number, line in enumerate(stream, start=1):
+                if not line.strip():
+                    continue
+                try:
+                    value = json.loads(line)
+                except (json.JSONDecodeError, RecursionError) as exc:
+                    raise PermissionError(
+                        f"Candidate JSONL is invalid at line {line_number}."
+                    ) from exc
+                if not isinstance(value, dict):
+                    raise PermissionError(
+                        f"Candidate at line {line_number} is not an object."
+                    )
+                records.append(value)
+    except OSError as exc:
+        raise PermissionError("Candidate records are unavailable.") from exc
+    return records
+
+
+def _verify_candidate_report(
+    package_root: Path,
+    source: Mapping[str, Any],
+) -> tuple[dict[str, Any], Path, str]:
+    report_path = _candidate_file(package_root, "candidate_preparation_report.json")
+    report = _read_json(report_path, "Candidate preparation report")
+    if (
+        report.get("schema_version") != "1.0"
+        or report.get("status")
+        != "CANDIDATES_PREPARED_PENDING_HUMAN_AND_RIGHTS_REVIEW"
+    ):
+        raise PermissionError("Candidate package is not in the expected pending-review state.")
+    try:
+        ingestion_id = str(uuid.UUID(report.get("ingestion_id", "")))
+    except (ValueError, AttributeError, TypeError) as exc:
+        raise PermissionError("Candidate package ingestion identity is invalid.") from exc
+    if ingestion_id != report.get("ingestion_id", "").casefold():
+        raise PermissionError("Candidate package ingestion identity is not canonical.")
+
+    expected_source = {
+        "source_id": source.get("source_id"),
+        "source_uri": source.get("source_uri"),
+        "source_revision": source.get("revision"),
+        "declared_license_id": source.get("license_id"),
+    }
+    if any(report.get(key) != value for key, value in expected_source.items()):
+        raise PermissionError("Candidate package provenance conflicts with verified source.")
+
+    gates = report.get("approval_gates")
+    if not isinstance(gates, dict) or any(
+        (
+            gates.get("source_registry_approval") is not False,
+            gates.get("tokenizer_training_authorized") is not False,
+            gates.get("pretraining_authorized") is not False,
+            gates.get("training_started") is not False,
+            gates.get("human_content_review") != "PENDING",
+            gates.get("independent_privacy_review") != "PENDING",
+        )
+    ):
+        raise PermissionError("Candidate package approval state is not safely pending.")
+    if (
+        report.get("production_source_registry_changed") is not False
+        or report.get("original_ingestion_files_modified") is not False
+    ):
+        raise PermissionError("Candidate package reports an unexpected source mutation.")
+
+    outputs = report.get("outputs")
+    hashes = report.get("output_sha256")
+    if not isinstance(outputs, dict) or not isinstance(hashes, dict):
+        raise PermissionError("Candidate package output metadata is incomplete.")
+    if outputs.get("english_candidates") != "english_candidates.jsonl":
+        raise PermissionError("Candidate package English output path is unsupported.")
+    candidate_path = _candidate_file(package_root, "english_candidates.jsonl")
+    observed = _sha256_bytes(candidate_path.read_bytes())
+    if hashes.get("english_candidates.jsonl") != observed:
+        raise PermissionError("Candidate package English output hash does not match.")
+    report_digest = _sha256_bytes(report_path.read_bytes())
+    return report, candidate_path, report_digest
+
+
+def _to_dataset_records(
+    candidates: list[dict[str, Any]],
+    *,
+    source: Mapping[str, Any],
+    stage: TrainingStage,
+    allowed_categories: list[str],
+) -> list[DatasetRecord]:
+    if not candidates:
+        raise PermissionError("Candidate package contains no English training candidates.")
+    records: list[DatasetRecord] = []
+    seen_ids: set[str] = set()
+    source_id = source.get("source_id")
+    source_uri = source.get("source_uri")
+    revision = source.get("revision")
+    license_id = source.get("license_id")
+    language = source.get("language")
+    for candidate in candidates:
+        record_id = candidate.get("record_id")
+        text = candidate.get("text")
+        candidate_source = candidate.get("source_id", source_id)
+        candidate_uri = candidate.get("source_uri", source_uri)
+        candidate_revision = candidate.get("dataset_revision", revision)
+        candidate_license = candidate.get("license_id", candidate.get("license", license_id))
+        candidate_language = candidate.get("language")
+        category = candidate.get("content_category", candidate.get("category"))
+        digest = candidate.get("candidate_content_sha256")
+        if (
+            not isinstance(record_id, str)
+            or not record_id
+            or record_id != record_id.strip()
+            or record_id in seen_ids
+        ):
+            raise PermissionError("Candidate records require unique canonical record IDs.")
+        seen_ids.add(record_id)
+        if not isinstance(text, str) or not text.strip():
+            raise PermissionError("Candidate record text is missing or invalid.")
+        if _sha256_bytes(text.encode("utf-8")) != digest:
+            raise PermissionError("Candidate record content hash does not match.")
+        if (
+            candidate_source != source_id
+            or candidate_uri != source_uri
+            or candidate_revision != revision
+            or candidate_license != license_id
+            or candidate_language != language
+        ):
+            raise PermissionError("Candidate record provenance conflicts with verified source.")
+        if not isinstance(category, str) or category not in allowed_categories:
+            raise PermissionError("Candidate record category is missing or not permitted.")
+        if (
+            candidate.get("candidate_preparation_status") != "PENDING_HUMAN_REVIEW"
+            or candidate.get("rights_review_status") != "PENDING"
+            or candidate.get("content_review_status") != "PENDING"
+            or candidate.get("privacy_review_status") != "PENDING"
+            or candidate.get("approved_for_training") is not False
+            or candidate.get("records_approved_for_training") is not False
+            or candidate.get("tokenizer_training_authorized") is not False
+            or candidate.get("pretraining_authorized") is not False
+            or candidate.get("training_started") is not False
+        ):
+            raise PermissionError("Candidate record approval state is not safely pending.")
+        records.append(
+            DatasetRecord(
+                text=text,
+                source_id=str(source_id),
+                license=str(license_id),
+                approved_for_training=False,
+                source_uri=str(source_uri),
+                record_id=record_id,
+                dataset_revision=str(revision),
+                license_uri=str(source.get("license_uri", "")),
+                language=str(language),
+                language_script=str(candidate.get("script", "")),
+                retrieved_at=str(candidate.get("retrieved_at", "")),
+                training_stage=stage,
+                content_category=category,
+                processing_history=("candidate_package_integrity_verified",),
+                privacy_screening="candidate_technical_screen_passed",
+                duplicate_screening="candidate_duplicate_screen_passed",
+            )
+        )
+    return records
+
+
+def prepare_governed_training_package(
+    candidate_package: str | Path,
+    *,
+    authority: AutonomousTrainingAuthority,
+    source: Mapping[str, Any],
+    evidence: Mapping[str, Mapping[str, Any]],
+    stage: TrainingStage,
+    tokenizer_fingerprint: str | None,
+    training_configuration: dict[str, Any],
+    output_root: str | Path,
+    seed: int = 42,
+    expires_in_seconds: int = 3600,
+) -> GovernedTrainingPackage:
+    """Prepare, authorize, and persist a governed package without starting training.
+
+    Machine authorization is limited to tokenizer training and supervised
+    fine-tuning. Base pretraining always remains on the separate human legal
+    approval path. Candidate review flags are checked, never changed to approved.
+    """
+    if stage == "base_pretraining":
+        raise PermissionError(
+            "Base pretraining requires the existing human legal-review approval path."
+        )
+    if stage not in {"tokenizer_training", "supervised_finetuning"}:
+        raise ValueError("Unsupported autonomous training stage.")
+    if not isinstance(authority, AutonomousTrainingAuthority):
+        raise TypeError("A trusted AutonomousTrainingAuthority is required.")
+    if not isinstance(source, Mapping) or not isinstance(evidence, Mapping):
+        raise TypeError("Verified source metadata and evidence mappings are required.")
+    if not isinstance(training_configuration, dict):
+        raise TypeError("Training configuration must be a dictionary.")
+
+    package_root = Path(candidate_package).expanduser().resolve(strict=True)
+    if not package_root.is_dir():
+        raise PermissionError("Candidate package must be a directory.")
+    report, candidate_path, report_digest = _verify_candidate_report(package_root, source)
+    stage_policy = authority._policy["stages"][stage]
+    candidates = _load_candidates(candidate_path)
+    counts = report.get("counts")
+    if not isinstance(counts, dict) or counts.get("english_candidates") != len(candidates):
+        raise PermissionError("Candidate package record count does not match its report.")
+    dataset_records = _to_dataset_records(
+        candidates,
+        source=source,
+        stage=stage,
+        allowed_categories=stage_policy["content_rules"]["allowed_categories"],
+    )
+    prepared = prepare_dataset(
+        dataset_records,
+        allowed_licenses=stage_policy["allowed_licenses"],
+        seed=seed,
+        minimum_characters=stage_policy["content_rules"]["minimum_characters"],
+        maximum_characters=stage_policy["content_rules"]["maximum_characters"],
+        allow_unapproved_records=True,
+    )
+    if (
+        not prepared.audit.passed
+        or prepared.audit.accepted != len(dataset_records)
+        or any(record.approved_for_training is not False for record in prepared.records)
+    ):
+        raise PermissionError("Prepared candidate dataset failed integrity or governance checks.")
+
+    decision = authority.evaluate_source(source, evidence, stage=stage)
+    if not decision.eligible:
+        raise PermissionError(
+            "Source is not eligible under the signed policy: " + ", ".join(decision.reasons)
+        )
+    authorization = authority.issue(
+        decision=decision,
+        source=source,
+        evidence=evidence,
+        dataset=prepared,
+        stage=stage,
+        tokenizer_fingerprint=tokenizer_fingerprint,
+        training_configuration=training_configuration,
+        expires_in_seconds=expires_in_seconds,
+    )
+
+    root = Path(output_root).expanduser().resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    package_id = str(uuid.uuid4())
+    destination = root / package_id
+    temporary = Path(tempfile.mkdtemp(prefix=f".{package_id}.", dir=root))
+    try:
+        dataset_path = temporary / "prepared_dataset.jsonl"
+        audit_path = temporary / "dataset_audit.json"
+        receipt_path = temporary / "authorization_receipt.json"
+        write_jsonl(prepared.records, dataset_path)
+        audit_path.write_text(
+            json.dumps(prepared.audit.to_dict(), ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        receipt = {
+            "schema": "aviy-governed-training-package-v1",
+            "status": "AUTHORIZED_NOT_STARTED",
+            "package_id": package_id,
+            "stage": stage,
+            "source_id": decision.source_id,
+            "policy_id": decision.policy_id,
+            "policy_version": decision.policy_version,
+            "policy_digest": authority.policy_digest,
+            "candidate_report_sha256": report_digest,
+            "dataset_fingerprint": fingerprint_prepared_dataset(prepared),
+            "machine_authorization_id": authorization.authorization_id,
+            "authorization_kind": "machine",
+            "human_approval_granted": False,
+            "training_started": False,
+        }
+        receipt_path.write_text(
+            json.dumps(receipt, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        if destination.exists():
+            raise FileExistsError("Governed package destination already exists.")
+        os.replace(temporary, destination)
+    finally:
+        if temporary.exists():
+            shutil.rmtree(temporary, ignore_errors=True)
+
+    return GovernedTrainingPackage(
+        status="authorized_not_started",
+        package_id=package_id,
+        stage=stage,
+        source_id=decision.source_id,
+        dataset_fingerprint=fingerprint_prepared_dataset(prepared),
+        candidate_report_sha256=report_digest,
+        dataset_path=destination / "prepared_dataset.jsonl",
+        audit_path=destination / "dataset_audit.json",
+        receipt_path=destination / "authorization_receipt.json",
+        prepared_dataset=prepared,
+        eligibility=decision,
+        authorization=authorization,
+    )
