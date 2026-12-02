@@ -293,22 +293,24 @@ def sft_training_configuration(
     batch_size: int,
     seed: int,
     device_name: str,
-    epochs: int = 1,
+    epochs: int | None = None,
 ) -> dict[str, object]:
     config = getattr(model, "config", None)
     if config is None:
         raise TypeError("Model must expose a compatible config")
-    return {
+    settings: dict[str, object] = {
         "learning_rate": float(learning_rate),
         "maximum_length": maximum_length,
         "batch_size": batch_size,
         "seed": seed,
         "device_name": device_name,
-        "epochs": epochs,
         "dataset_fingerprint": _dataset_fingerprint(dataset),
         "tokenizer_fingerprint": _tokenizer_fingerprint(tokenizer),
         "model_config_fingerprint": _model_config_fingerprint(config),
     }
+    if epochs is not None:
+        settings["epochs"] = epochs
+    return settings
 
 
 def _validate_training_integer(name: str, value: object, minimum: int) -> None:
@@ -443,7 +445,10 @@ def train_supervised_finetuning(
         batch_size=batch_size,
         seed=seed,
         device_name=device_name,
-        epochs=epochs,
+        # Legacy direct SFT approvals intentionally remain epoch-independent:
+        # this preserves checkpoint continuation with a larger epoch target.
+        # Registered jobs bind the requested epoch budget into their scope.
+        epochs=epochs if job_registry is not None else None,
     )
     if not is_training_authorization_handle(authorization):
         raise PermissionError("A durable, verified SFT authorization is required.")
