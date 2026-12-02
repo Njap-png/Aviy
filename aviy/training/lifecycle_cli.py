@@ -5,6 +5,7 @@ import os
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
+from typing import Literal, cast
 
 import typer
 
@@ -77,7 +78,7 @@ def pause_training_job(
     try:
         record = _training_job_registry().pause_for_operator(
             job_id,
-            expected_state=expected_state,  # type: ignore[arg-type]
+            expected_state=cast(Literal["running", "checkpointing"], expected_state),
             confirmed_process_stopped=confirm_process_stopped,
         )
         typer.echo(json.dumps(asdict(record), indent=2))
