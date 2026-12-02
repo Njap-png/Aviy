@@ -62,10 +62,12 @@ def pretraining_training_configuration(
     scheduler_warmup_steps: int,
     minimum_learning_rate_ratio: float,
     steps: int | None = None,
+    checkpoint_interval: int | None = None,
 ) -> dict[str, object]:
     return {
         "model_config": vars(model.config).copy(),
         "steps": steps,
+        "checkpoint_interval": checkpoint_interval,
         "tokenizer_vocabulary_size": tokenizer.vocabulary_size,
         "batch_size": batch_size,
         "context_length": model.config.context_length,
@@ -210,6 +212,7 @@ def pretrain_base_model(
     scheduler_total_steps: int | None = None,
     scheduler_warmup_steps: int = 0,
     minimum_learning_rate_ratio: float = 0.0,
+    checkpoint_interval: int | None = None,
     authorization: object | None = None,
     job_registry: TrainingJobRegistry | None = None,
 ) -> dict[str, object]:
@@ -225,6 +228,13 @@ def pretrain_base_model(
     machine_authorized = is_training_authorization_handle(authorization) and not isinstance(
         authorization, TrainingApprovalHandle
     )
+    if checkpoint_interval is not None and (
+        isinstance(checkpoint_interval, bool)
+        or not isinstance(checkpoint_interval, int)
+        or checkpoint_interval < 1
+    ):
+        raise ValueError("checkpoint_interval must be a positive integer")
+
     if not dataset.audit.passed and not (
         machine_authorized
         and dataset.audit.accepted > 0
@@ -274,6 +284,7 @@ def pretrain_base_model(
         scheduler_warmup_steps=scheduler_warmup_steps,
         minimum_learning_rate_ratio=minimum_learning_rate_ratio,
         steps=steps,
+        checkpoint_interval=checkpoint_interval,
     )
     expected_scope = build_training_scope(
         authorization,
@@ -364,6 +375,7 @@ def pretrain_base_model(
             scheduler_warmup_steps=scheduler_warmup_steps,
             minimum_learning_rate_ratio=minimum_learning_rate_ratio,
             checkpoint_metadata=workflow_metadata,
+            checkpoint_interval=checkpoint_interval,
             execution_guard=execution_guard,
             job_registry=job_registry,
             expected_checkpoint_digest=expected_checkpoint_digest,
