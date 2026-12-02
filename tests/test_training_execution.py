@@ -164,3 +164,94 @@ def test_execution_guard_rejects_changed_dataset(monkeypatch) -> None:
             authorization=object(),
             expected_scope=scope,
         )
+
+
+
+def _coordinator_guard(
+    contract: execution.TrainingJobContract,
+    *,
+    fail_on: int | None = None,
+) -> tuple[execution.TrainingExecutionGuard, dict[str, int]]:
+    calls = {"verify": 0}
+
+    class GuardDouble:
+        def __init__(self) -> None:
+            self.contract = contract
+
+        def verify(self) -> dict[str, str]:
+            calls["verify"] += 1
+            if calls["verify"] == fail_on:
+                raise PermissionError("authorization revoked")
+            return {"status": "valid"}
+
+    return cast(execution.TrainingExecutionGuard, GuardDouble()), calls
+
+
+def test_job_coordinator_executes_and_persists_completed_lifecycle(tmp_path) -> None:
+    registry = execution.TrainingJobRegistry(tmp_path / "coordinator.sqlite3")
+    coordinator = execution.TrainingJobCoordinator(registry)
+    contract = execution.TrainingJobContract(
+        "coordinated-job",
+        "supervised_finetuning",
+        _digest("data"),
+        _digest("config"),
+        _digest("tokenizer"),
+    )
+    guard, calls = _coordinator_guard(contract)
+
+    result = coordinator.execute(guard, lambda: {"trained_steps": 3})
+
+    assert result == {"trained_steps": 3}
+    assert calls["verify"] == 4
+    record = registry.get(contract.job_id)
+    assert record is not None
+    assert record.state == "completed"
+    assert record.failure_reason is None
+
+
+def test_job_coordinator_records_operation_failure_without_leaking_message(
+    tmp_path,
+) -> None:
+    registry = execution.TrainingJobRegistry(tmp_path / "failed-job.sqlite3")
+    coordinator = execution.TrainingJobCoordinator(registry)
+    contract = execution.TrainingJobContract(
+        "failing-job", "tokenizer_training", _digest("data"), _digest("config")
+    )
+    guard, _ = _coordinator_guard(contract)
+
+    def fail() -> None:
+        raise RuntimeError("sensitive path or credential must not be persisted")
+
+    with pytest.raises(RuntimeError, match="sensitive path"):
+        coordinator.execute(guard, fail)
+
+    record = registry.get(contract.job_id)
+    assert record is not None
+    assert record.state == "failed"
+    assert record.failure_reason == "RuntimeError: governed execution failed"
+    assert "sensitive path" not in record.failure_reason
+
+
+def test_job_coordinator_fails_closed_before_running_when_authorization_revoked(
+    tmp_path,
+) -> None:
+    registry = execution.TrainingJobRegistry(tmp_path / "revoked-job.sqlite3")
+    coordinator = execution.TrainingJobCoordinator(registry)
+    contract = execution.TrainingJobContract(
+        "revoked-job", "base_pretraining", _digest("data"), _digest("config")
+    )
+    guard, calls = _coordinator_guard(contract, fail_on=3)
+    operation_called = False
+
+    def operation() -> None:
+        nonlocal operation_called
+        operation_called = True
+
+    with pytest.raises(PermissionError, match="authorization revoked"):
+        coordinator.execute(guard, operation)
+
+    assert calls["verify"] == 3
+    assert operation_called is False
+    record = registry.get(contract.job_id)
+    assert record is not None
+    assert record.state == "failed"
