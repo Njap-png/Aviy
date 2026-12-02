@@ -9,13 +9,16 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from collections.abc import Iterator
 from typing import Any, Literal
 
 from aviy.training.authorization import (
     TrainingApprovalScope,
+    TrainingStage,
     build_training_scope,
     fingerprint_prepared_dataset,
     is_training_authorization_handle,
@@ -68,7 +71,7 @@ class TrainingJobContract:
     """Immutable binding between one job, dataset, stage, and configuration."""
 
     job_id: str
-    stage: str
+    stage: TrainingStage
     dataset_fingerprint: str
     training_configuration_fingerprint: str
 
@@ -133,7 +136,7 @@ class TrainingExecutionGuard:
         cls,
         *,
         job_id: str,
-        stage: str,
+        stage: TrainingStage,
         dataset: object,
         authorization: object,
         training_configuration: dict[str, Any],
@@ -145,7 +148,7 @@ class TrainingExecutionGuard:
         )
         scope = build_training_scope(
             authorization,
-            stage=stage,  # type: ignore[arg-type]
+            stage=stage,
             dataset_fingerprint=dataset_fingerprint,
             tokenizer_fingerprint=tokenizer_fingerprint,
             training_configuration=training_configuration,
@@ -199,12 +202,16 @@ class TrainingJobRegistry:
             raise ValueError("Training job registry cannot be a symlink")
         self._initialize()
 
-    def _connect(self) -> sqlite3.Connection:
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
         connection = sqlite3.connect(str(self.database), timeout=10, isolation_level=None)
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA busy_timeout = 10000")
-        connection.execute("PRAGMA foreign_keys = ON")
-        return connection
+        try:
+            connection.row_factory = sqlite3.Row
+            connection.execute("PRAGMA busy_timeout = 10000")
+            connection.execute("PRAGMA foreign_keys = ON")
+            yield connection
+        finally:
+            connection.close()
 
     def _initialize(self) -> None:
         with self._connect() as connection:
