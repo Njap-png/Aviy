@@ -206,6 +206,10 @@ def test_registry_requires_authenticated_checkpoint_for_paused_job_resume(
     )
     assert recorded.checkpoint_step == 11
     assert recorded.checkpoint_contract_fingerprint == contract.fingerprint
+    checkpoint_events = registry.list_events(contract.job_id)
+    assert checkpoint_events[-1].event_type == "checkpoint_recorded"
+    assert checkpoint_events[-1].checkpoint_digest == recorded.checkpoint_digest
+    assert checkpoint_events[-1].checkpoint_step == 11
 
     registry.transition(
         contract.job_id, expected_state="checkpointing", new_state="paused"
@@ -245,6 +249,12 @@ def test_registry_requires_authenticated_checkpoint_for_paused_job_resume(
     assert resumed_record is not None
     assert resumed_record.state == "validating"
     assert resumed_record.checkpoint_digest is not None
+    resume_events = registry.list_events(contract.job_id)
+    assert resume_events[-1].event_type == "resume_reserved"
+    assert resume_events[-1].from_state == "paused"
+    assert resume_events[-1].to_state == "validating"
+    assert resume_events[-1].checkpoint_digest == resumed_record.checkpoint_digest
+    assert resume_events[-1].checkpoint_step == 11
 
     restore_model, restore_optimizer = _model_and_optimizer()
     restored = load_checkpoint(
