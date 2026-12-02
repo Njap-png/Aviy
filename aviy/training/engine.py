@@ -178,8 +178,13 @@ def load_checkpoint(
     expected_precision: str | None = None,
     expected_metadata: dict[str, Any] | None = None,
     execution_guard: TrainingExecutionGuard | None = None,
+    expected_checkpoint_digest: str | None = None,
 ) -> dict[str, Any]:
-    payload = load_verified_checkpoint(path, map_location=map_location)
+    payload = load_verified_checkpoint(
+        path,
+        map_location=map_location,
+        expected_digest=expected_checkpoint_digest,
+    )
     checkpoint_metadata = payload.get("metadata")
     if not isinstance(checkpoint_metadata, dict):
         raise ValueError("Checkpoint metadata is invalid.")
