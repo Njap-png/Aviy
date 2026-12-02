@@ -16,7 +16,7 @@ This batch does not launch training, approve any data, change source eligibility
 - Step count and checkpoint cadence are included in the pretraining configuration fingerprint. SFT epoch target is included in its training configuration fingerprint.
 - Explicit resume is available through `TrainingJobCoordinator.execute_resume`. The supplied artifact path must match the path recorded for the paused job, in addition to matching its digest and contract. Caught Python-level interruptions preserve a registered recovery point as `paused`; interruptions without one fail closed. It requires an existing paused job, the exact contract, a registered checkpoint digest and step, successful checkpoint authentication, and fresh live authorization before model/optimizer restoration. The digest is checked again at the actual checkpoint load.
 - An operator can pause a job only by explicitly confirming that its process has stopped. The registry itself does not inspect process liveness.
-- The `aviy model jobs`, `aviy model stale`, and `aviy model pause-job` commands expose bounded inspection and explicit operator pause. They use the same `AVIY_TRAINING_JOB_DB` path as pretraining.
+- The `aviy model jobs`, `aviy model stale`, and `aviy model pause-job` commands expose bounded inspection and explicit operator pause. Job records include the immutable checkpoint artifact path, digest, step, and contract fingerprint. Training reports include the governed job ID and final registry state. These commands use the same `AVIY_TRAINING_JOB_DB` path as pretraining.
 
 ## Operational commands
 
