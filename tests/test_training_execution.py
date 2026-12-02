@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
+from datetime import UTC, datetime
 from concurrent.futures import ThreadPoolExecutor
 from typing import cast
 
@@ -531,3 +532,129 @@ def test_legacy_registry_migration_does_not_invent_historical_events(tmp_path) -
     assert [event.event_type for event in registry.list_events("new-job")] == [
         "job_registered"
     ]
+
+
+def test_stale_job_assessment_is_read_only_and_classifies_recovery_paths(
+    tmp_path,
+) -> None:
+    registry = execution.TrainingJobRegistry(tmp_path / "stale-assessments.sqlite3")
+
+    def create_job(job_id: str, final_state: str) -> execution.TrainingJobContract:
+        contract = execution.TrainingJobContract(
+            job_id, "tokenizer_training", _digest("data"), _digest("config")
+        )
+        registry.register(contract)
+        if final_state == "authorized_not_started":
+            return contract
+        registry.transition(
+            job_id, expected_state="authorized_not_started", new_state="validating"
+        )
+        if final_state == "validating":
+            return contract
+        registry.transition(job_id, expected_state="validating", new_state="queued")
+        if final_state == "queued":
+            return contract
+        registry.transition(job_id, expected_state="queued", new_state="running")
+        if final_state == "running":
+            return contract
+        registry.transition(job_id, expected_state="running", new_state="checkpointing")
+        if final_state == "checkpointing":
+            return contract
+        registry.transition(
+            job_id, expected_state="checkpointing", new_state="paused"
+        )
+        return contract
+
+    running = create_job("old-running", "running")
+    paused_ready = create_job("old-paused-ready", "paused")
+    paused_missing = create_job("old-paused-missing", "paused")
+    fresh = create_job("fresh-running", "running")
+    terminal = create_job("old-terminal", "running")
+    registry.transition(
+        terminal.job_id, expected_state="running", new_state="evaluating"
+    )
+    registry.transition(
+        terminal.job_id, expected_state="evaluating", new_state="completed"
+    )
+
+    with sqlite3.connect(registry.database) as connection:
+        connection.execute(
+            "UPDATE training_jobs SET updated_at = ? WHERE job_id != ?",
+            ("2025-12-01T00:00:00.000000+00:00", fresh.job_id),
+        )
+        connection.execute(
+            "UPDATE training_jobs SET updated_at = ? WHERE job_id = ?",
+            ("2026-02-01T00:00:00.000000+00:00", fresh.job_id),
+        )
+        connection.execute(
+            """
+            UPDATE training_jobs
+            SET checkpoint_digest = ?, checkpoint_step = ?,
+                checkpoint_contract_fingerprint = ?
+            WHERE job_id = ?
+            """,
+            (_digest("checkpoint"), 17, paused_ready.fingerprint, paused_ready.job_id),
+        )
+
+    before_states = {
+        record.job_id: record.state for record in registry.list_jobs(limit=100)
+    }
+    before_events = {
+        job_id: registry.list_events(job_id)
+        for job_id in (
+            running.job_id,
+            paused_ready.job_id,
+            paused_missing.job_id,
+            fresh.job_id,
+            terminal.job_id,
+        )
+    }
+
+    assessments = registry.list_stale_job_assessments(
+        stale_before=datetime(2026, 1, 1, tzinfo=UTC)
+    )
+    by_id = {item.job_id: item for item in assessments}
+
+    assert set(by_id) == {
+        running.job_id,
+        paused_ready.job_id,
+        paused_missing.job_id,
+    }
+    assert by_id[running.job_id].recovery_status == "operator_review_required"
+    assert by_id[paused_ready.job_id].checkpoint_registered is True
+    assert (
+        by_id[paused_ready.job_id].recovery_status
+        == "paused_checkpoint_requires_verification"
+    )
+    assert by_id[paused_missing.job_id].checkpoint_registered is False
+    assert (
+        by_id[paused_missing.job_id].recovery_status
+        == "paused_checkpoint_missing"
+    )
+    assert by_id[running.job_id].latest_event_type == "state_transition"
+    assert registry.list_stale_job_assessments(
+        stale_before=datetime(2026, 1, 1, tzinfo=UTC), limit=2
+    ) == assessments[:2]
+
+    after_states = {
+        record.job_id: record.state for record in registry.list_jobs(limit=100)
+    }
+    after_events = {
+        job_id: registry.list_events(job_id)
+        for job_id in before_events
+    }
+    assert after_states == before_states
+    assert after_events == before_events
+    assert registry.get(terminal.job_id).state == "completed"
+
+
+def test_stale_job_assessment_rejects_naive_cutoff_and_invalid_limit(tmp_path) -> None:
+    registry = execution.TrainingJobRegistry(tmp_path / "stale-validation.sqlite3")
+    with pytest.raises(ValueError, match="timezone-aware"):
+        registry.list_stale_job_assessments(
+            stale_before=datetime(2026, 1, 1)
+        )
+    with pytest.raises(ValueError, match="between 1 and 1000"):
+        registry.list_stale_job_assessments(
+            stale_before=datetime(2026, 1, 1, tzinfo=UTC), limit=True
+        )
