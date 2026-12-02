@@ -238,6 +238,7 @@ def _verify_ingestion_origin(
         try:
             final_url = urlsplit(provenance.get("final_url", ""))
             final_host = final_url.hostname.casefold() if final_url.hostname else ""
+            final_port = final_url.port
             original_url = urlsplit(provenance.get("original_url", ""))
         except (AttributeError, ValueError):
             final_host = ""
@@ -250,9 +251,27 @@ def _verify_ingestion_origin(
             or provenance.get("original_url") != source_uri
             or original_url is None
             or original_url.scheme not in {"http", "https"}
+            or final_url.scheme not in {"http", "https"}
+            or final_url.username is not None
+            or final_url.password is not None
+            or final_url.fragment
+            or (
+                final_port is not None
+                and not (
+                    final_url.scheme == "http" and final_port == 80
+                    or final_url.scheme == "https" and final_port == 443
+                )
+            )
             or not final_host
             or final_host not in authority_policy_hosts
             or provenance.get("allowed_hosts") != sorted(authority_policy_hosts)
+            or provenance.get("content_type") not in {
+                "application/octet-stream", "application/json", "application/x-ndjson",
+                "application/ndjson", "text/plain", "text/csv", "application/csv",
+            }
+            or type(provenance.get("bytes")) is not int
+            or not 1 <= provenance.get("bytes", 0) <= 50 * 1024 * 1024
+            or provenance.get("public_domain_status") != "UNVERIFIED"
             or provenance.get("legal_rights_independently_verified") is not False
             or provenance.get("records_approved_for_training") is not False
             or provenance.get("tokenizer_training_authorized") is not False
