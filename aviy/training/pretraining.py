@@ -24,8 +24,8 @@ from aviy.training.authorization import (
     training_configuration_fingerprint,
     validate_training_dataset,
 )
-from aviy.training.execution import TrainingExecutionGuard, TrainingJobContract
 from aviy.training.checkpoints import load_verified_checkpoint
+from aviy.training.execution import TrainingExecutionGuard, TrainingJobContract
 from aviy.training.engine import train_steps
 
 
