@@ -611,17 +611,6 @@ def prepare_governed_training_package(
         raise PermissionError(
             "Source is not eligible under the signed policy: " + ", ".join(decision.reasons)
         )
-    authorization = authority.issue(
-        decision=decision,
-        source=source,
-        evidence=evidence,
-        dataset=prepared,
-        stage=stage,
-        tokenizer_fingerprint=tokenizer_fingerprint,
-        training_configuration=training_configuration,
-        expires_in_seconds=expires_in_seconds,
-    )
-
     root = Path(output_root).expanduser().resolve()
     root.mkdir(parents=True, exist_ok=True)
     package_id = str(uuid.uuid4())
@@ -636,6 +625,16 @@ def prepare_governed_training_package(
             json.dumps(prepared.audit.to_dict(), ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
             newline="\n",
+        )
+        authorization = authority.issue(
+            decision=decision,
+            source=source,
+            evidence=evidence,
+            dataset=prepared,
+            stage=stage,
+            tokenizer_fingerprint=tokenizer_fingerprint,
+            training_configuration=training_configuration,
+            expires_in_seconds=expires_in_seconds,
         )
         receipt = {
             "schema": "aviy-governed-training-package-v1",
