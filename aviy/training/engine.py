@@ -20,6 +20,7 @@ from aviy.training.checkpoints import (
     atomic_save_checkpoint,
     load_legacy_checkpoint,
     load_verified_checkpoint,
+    versioned_checkpoint_path,
 )
 from aviy.training.execution import TrainingExecutionGuard, TrainingJobRegistry
 from aviy.training.schedules import warmup_cosine_scheduler
@@ -509,6 +510,7 @@ def train_steps(
 
     model.train()
     losses: list[float] = []
+    latest_checkpoint_path: Path | None = None
     started = time.perf_counter()
 
     for offset in range(steps):
@@ -562,6 +564,12 @@ def train_steps(
             interval_reached or offset == steps - 1
         )
         if should_checkpoint and checkpoint_path is not None:
+            target_checkpoint_path = (
+                versioned_checkpoint_path(checkpoint_path, current_step)
+                if job_registry is not None
+                else checkpoint_path
+            )
+            latest_checkpoint_path = target_checkpoint_path
             if execution_guard is not None:
                 execution_guard.verify()
             if job_registry is not None and execution_guard is not None:
@@ -571,7 +579,7 @@ def train_steps(
                     new_state="checkpointing",
                 )
             save_checkpoint(
-                checkpoint_path,
+                target_checkpoint_path,
                 model=model,
                 optimizer=optimizer,
                 step=current_step,
@@ -589,7 +597,7 @@ def train_steps(
             if job_registry is not None and execution_guard is not None:
                 job_registry.record_checkpoint(
                     execution_guard.contract,
-                    checkpoint_path=checkpoint_path,
+                    checkpoint_path=target_checkpoint_path,
                     guard=execution_guard,
                 )
                 job_registry.transition(
@@ -619,7 +627,8 @@ def train_steps(
         "final_loss": losses[-1],
         "elapsed_seconds": elapsed,
         "resources": resource_report(device),
-        "checkpoint": str(checkpoint_path) if checkpoint_path else None,
+        "checkpoint": str(latest_checkpoint_path or checkpoint_path) if checkpoint_path else None,
+        "checkpoint_base": str(checkpoint_path) if checkpoint_path else None,
         "next_batch_position": next_batch_position,
     }
 
