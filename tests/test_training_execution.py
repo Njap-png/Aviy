@@ -665,3 +665,65 @@ def test_stale_job_assessment_rejects_naive_cutoff_and_invalid_limit(tmp_path) -
         registry.list_stale_job_assessments(
             stale_before=datetime(2026, 1, 1, tzinfo=UTC), limit=True
         )
+
+
+
+def test_operator_pause_requires_explicit_process_stopped_confirmation(tmp_path) -> None:
+    registry = execution.TrainingJobRegistry(tmp_path / "operator-pause.sqlite3")
+    contract = execution.TrainingJobContract(
+        "operator-pause-job",
+        "tokenizer_training",
+        _digest("pause-data"),
+        _digest("pause-config"),
+    )
+    registry.register(contract)
+    registry.transition(
+        contract.job_id,
+        expected_state="authorized_not_started",
+        new_state="validating",
+    )
+    registry.transition(
+        contract.job_id, expected_state="validating", new_state="queued"
+    )
+    registry.transition(
+        contract.job_id, expected_state="queued", new_state="running"
+    )
+
+    with pytest.raises(PermissionError, match="confirmation is required"):
+        registry.pause_for_operator(
+            contract.job_id,
+            expected_state="running",
+            confirmed_process_stopped=False,
+        )
+
+    paused = registry.pause_for_operator(
+        contract.job_id,
+        expected_state="running",
+        confirmed_process_stopped=True,
+    )
+    assert paused.state == "paused"
+    events = registry.list_events(contract.job_id)
+    assert events[-1].from_state == "running"
+    assert events[-1].to_state == "paused"
+
+
+def test_operator_pause_uses_expected_state_to_reject_races(tmp_path) -> None:
+    registry = execution.TrainingJobRegistry(tmp_path / "operator-pause-race.sqlite3")
+    contract = execution.TrainingJobContract(
+        "operator-pause-race-job",
+        "tokenizer_training",
+        _digest("pause-race-data"),
+        _digest("pause-race-config"),
+    )
+    registry.register(contract)
+    registry.transition(
+        contract.job_id,
+        expected_state="authorized_not_started",
+        new_state="validating",
+    )
+    with pytest.raises(ValueError, match="Illegal training lifecycle transition"):
+        registry.pause_for_operator(
+            contract.job_id,
+            expected_state="running",
+            confirmed_process_stopped=True,
+        )
