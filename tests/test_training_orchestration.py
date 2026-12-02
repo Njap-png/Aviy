@@ -66,6 +66,25 @@ def _candidate_package(tmp_path: Path, source: dict[str, object], count: int = 2
         json.dumps(item, ensure_ascii=False) + "\n" for item in originals
     ).encode("utf-8")
     original_file.write_bytes(original_bytes)
+    provenance = {
+        "schema_version": "1.0",
+        "original_url": source["source_uri"],
+        "final_url": source["source_uri"],
+        "allowed_hosts": ["example.org"],
+        "retrieved_at": "2026-12-02T08:00:00+00:00",
+        "content_type": "application/x-ndjson",
+        "bytes": len(original_bytes),
+        "sha256": hashlib.sha256(original_bytes).hexdigest(),
+        "legal_rights_independently_verified": False,
+        "public_domain_status": "UNVERIFIED",
+        "records_approved_for_training": False,
+        "tokenizer_training_authorized": False,
+        "pretraining_authorized": False,
+        "training_started": False,
+    }
+    (run_root / "url_retrieval_provenance.json").write_text(
+        json.dumps(provenance), encoding="utf-8"
+    )
     (run_root / "ingestion_report.json").write_text(
         json.dumps({
             "ingestion_id": ingestion_id,
@@ -119,8 +138,8 @@ def _candidate_package(tmp_path: Path, source: dict[str, object], count: int = 2
         "declared_license_id": source["license_id"],
         "input_records_sha256": hashlib.sha256(original_records_path.read_bytes()).hexdigest(),
         "source_metadata_sha256": hashlib.sha256(metadata_path.read_bytes()).hexdigest(),
-        "url_retrieval_provenance_present": False,
-        "url_retrieval_provenance": None,
+        "url_retrieval_provenance_present": True,
+        "url_retrieval_provenance": provenance,
         "counts": {"english_candidates": count},
         "outputs": {"english_candidates": "english_candidates.jsonl"},
         "output_sha256": {
