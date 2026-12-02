@@ -37,10 +37,10 @@ Events contain only operational identifiers, state names, timestamps, and checkp
 
 ## Acceptance criteria
 
-- [ ] Every successful registration, lifecycle transition, checkpoint registration, and resume reservation has exactly one matching event.
-- [ ] Registry updates and event inserts are atomic; event-write failure rolls back the registry mutation.
-- [ ] Stale or failed transitions do not create success events.
-- [ ] Checkpoint and resume events match persisted checkpoint identity and progress.
-- [ ] Event listing is bounded, deterministic, read-only, and rejects invalid arguments.
-- [ ] Existing registry databases migrate without data loss or fabricated historical events.
-- [ ] Full pytest, Ruff, and Pyright pass in the user's Windows verification checkout.
+- [x] Every successful registration, lifecycle transition, checkpoint registration, and resume reservation has exactly one matching event.
+- [x] Registry updates and event inserts are atomic; event-write failure rolls back the registry mutation.
+- [x] Stale or failed transitions do not create success events.
+- [x] Checkpoint and resume events match persisted checkpoint identity and progress.
+- [x] Event listing is bounded, deterministic, read-only, and rejects invalid arguments.
+- [x] Existing registry databases migrate without data loss or fabricated historical events.
+- [x] Full pytest (830 passed, 6 skipped), Ruff, and Pyright pass in the user's Windows verification checkout.
