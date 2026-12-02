@@ -77,7 +77,7 @@ def _policy():
         "allowed_download_hosts": ["example.org"],
         "required_evidence": ["license", "underlying_rights"],
         "stages": {
-            "base_pretraining": base,
+            "base_pretraining": {**base, "allowed_licenses": ["public-domain"]},
             "tokenizer_training": tokenizer,
             "supervised_finetuning": base,
         },
@@ -95,6 +95,15 @@ def _source():
         "language": "en",
         "rights_status": "verified",
         "restrictions": [],
+    }
+
+
+def _registered_source(source=None):
+    return {
+        **(_source() if source is None else source),
+        "approval_status": "approved",
+        "license_status": "approved",
+        "training_allowed": True,
     }
 
 
@@ -144,7 +153,7 @@ def _dataset(text="Synthetic public reference text.", stage="supervised_finetuni
     )
 
 
-def _authority(tmp_path, monkeypatch):
+def _authority(tmp_path, monkeypatch, policy_override=None):
     monkeypatch.setenv(APPROVAL_KEY_ENV, secrets.token_hex(32))
     policy_private = secrets.token_hex(32)
     evidence_key = secrets.token_hex(32)
@@ -162,11 +171,14 @@ def _authority(tmp_path, monkeypatch):
     ).hex()
     monkeypatch.setenv(POLICY_KEY_ENV, policy_public)
     monkeypatch.setenv(EVIDENCE_KEY_ENV, evidence_public)
-    policy = _policy()
+    policy = _policy() if policy_override is None else policy_override
     policy_path = tmp_path / "trusted-policy.json"
     policy_path.write_text(json.dumps(policy), encoding="utf-8")
     registry = tmp_path / "registry.json"
-    registry.write_text('{"schema_version":"1.0","sources":[]}', encoding="utf-8")
+    registry.write_text(
+        json.dumps({"schema_version": "1.0", "sources": [_registered_source()]}),
+        encoding="utf-8",
+    )
     manifest = tmp_path / "manifest.json"
     manifest.write_text('{"schema_version":"1.0","records":[],"record_count":0}', encoding="utf-8")
     training_authority = TrainingApprovalAuthority(
@@ -274,6 +286,43 @@ def test_policy_blocks_unauthorized_category_and_objective_privacy_match(
             tokenizer_fingerprint=None,
             training_configuration=tokenizer_configuration,
         )
+
+
+def test_base_pretraining_policy_cannot_allow_open_licenses(tmp_path, monkeypatch):
+    policy = _policy()
+    policy["stages"]["base_pretraining"]["allowed_licenses"] = ["CC-BY-4.0"]
+    with pytest.raises(PermissionError, match="only verified public-domain"):
+        _authority(tmp_path, monkeypatch, policy_override=policy)
+
+
+def test_base_pretraining_rejects_cc_by_source_even_when_other_stages_allow_it(
+    tmp_path, monkeypatch
+):
+    machine, _ledger, evidence_key = _authority(tmp_path, monkeypatch)
+    evidence = _evidence(evidence_key, machine.evidence_root)
+    decision = machine.evaluate_source(
+        _source(), evidence, stage="base_pretraining"
+    )
+    assert not decision.eligible
+    assert "base_pretraining_requires_verified_public_domain" in decision.reasons
+    assert "license_not_permitted_or_missing" in decision.reasons
+
+
+def test_pending_registry_entry_cannot_be_machine_authorized(tmp_path, monkeypatch):
+    machine, _ledger, evidence_key = _authority(tmp_path, monkeypatch)
+    evidence = _evidence(evidence_key, machine.evidence_root)
+    machine.source_registry.write_text(
+        json.dumps({
+            "schema_version": "1.0",
+            "sources": [{**_registered_source(), "approval_status": "pending"}],
+        }),
+        encoding="utf-8",
+    )
+    decision = machine.evaluate_source(
+        _source(), evidence, stage="supervised_finetuning"
+    )
+    assert not decision.eligible
+    assert "source_registry_not_approved_for_training" in decision.reasons
 
 
 def test_machine_authorization_is_scope_bound_revocable_and_policy_bound(
@@ -391,8 +440,14 @@ def test_registry_conflict_and_changed_evidence_block_machine_authorization(
     assert not conflicting.eligible
     assert "source_registry_conflict" in conflicting.reasons
 
+    missing_registration = machine.evaluate_source(
+        _source(), evidence, stage="supervised_finetuning"
+    )
+    assert not missing_registration.eligible
+    assert "source_registry_not_registered" in missing_registration.reasons
     machine.source_registry.write_text(
-        '{"schema_version":"1.0","sources":[]}', encoding="utf-8"
+        json.dumps({"schema_version": "1.0", "sources": [_registered_source()]}),
+        encoding="utf-8",
     )
     decision = machine.evaluate_source(
         _source(), evidence, stage="supervised_finetuning"
@@ -418,7 +473,8 @@ def test_registry_conflict_and_changed_evidence_block_machine_authorization(
     with pytest.raises(PermissionError, match="source registry changed"):
         authorization.verify(machine._scope_for(authorization))
     machine.source_registry.write_text(
-        '{"schema_version":"1.0","sources":[]}', encoding="utf-8"
+        json.dumps({"schema_version": "1.0", "sources": [_registered_source()]}),
+        encoding="utf-8",
     )
     (machine.evidence_root / "license.proof").write_bytes(b"changed evidence bytes")
     with pytest.raises(PermissionError, match="eligibility evidence"):
