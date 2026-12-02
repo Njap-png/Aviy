@@ -28,6 +28,7 @@ from aviy.training.engine import (
 from aviy.training.execution import (
     TrainingExecutionGuard,
     TrainingJobContract,
+    TrainingJobCoordinator,
     TrainingJobRecord,
     TrainingJobRegistry,
 )
@@ -47,6 +48,7 @@ __all__ = [
     "TrainingApprovalScope",
     "TrainingExecutionGuard",
     "TrainingJobContract",
+    "TrainingJobCoordinator",
     "TrainingJobRecord",
     "TrainingJobRegistry",
     "atomic_save_checkpoint",
