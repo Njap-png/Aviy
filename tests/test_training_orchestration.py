@@ -44,6 +44,7 @@ def _candidate_package(tmp_path: Path, source: dict[str, object], count: int = 2
             "source_uri": source["source_uri"],
             "source_revision": source["revision"],
             "license_id": source["license_id"],
+            "content_category": "reference",
         }
         for index in range(count)
     ]
