@@ -345,7 +345,11 @@ class TrainingJobRegistry:
         if guard.contract.fingerprint != contract.fingerprint:
             raise PermissionError("Checkpoint guard does not match the registered job")
         checkpoint_digest = verify_checkpoint(checkpoint_path)
-        payload = load_verified_checkpoint(checkpoint_path, map_location="cpu")
+        payload = load_verified_checkpoint(
+            checkpoint_path,
+            map_location="cpu",
+            expected_digest=checkpoint_digest,
+        )
         metadata = payload.get("metadata")
         if (
             not isinstance(metadata, dict)
@@ -409,10 +413,11 @@ class TrainingJobRegistry:
             raise ValueError("Paused job has no matching registered checkpoint")
         if guard.contract.fingerprint != contract.fingerprint:
             raise PermissionError("Resume guard does not match the registered job")
-        actual_digest = verify_checkpoint(checkpoint_path)
-        if actual_digest != record.checkpoint_digest:
-            raise PermissionError("Checkpoint digest does not match the paused job")
-        payload = load_verified_checkpoint(checkpoint_path, map_location="cpu")
+        payload = load_verified_checkpoint(
+            checkpoint_path,
+            map_location="cpu",
+            expected_digest=record.checkpoint_digest,
+        )
         metadata = payload.get("metadata")
         if (
             not isinstance(metadata, dict)
@@ -439,7 +444,7 @@ class TrainingJobRegistry:
                         _utc_now(),
                         contract.job_id,
                         contract.fingerprint,
-                        actual_digest,
+                        record.checkpoint_digest,
                         record.checkpoint_step,
                     ),
                 )
