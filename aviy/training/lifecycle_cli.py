@@ -6,9 +6,12 @@ import sqlite3
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
-from typing import Literal, cast
+from typing import TYPE_CHECKING, Literal, cast
 
 import typer
+
+if TYPE_CHECKING:
+    from aviy.training.execution import TrainingJobRegistry
 
 lifecycle_app = typer.Typer(
     name="model",
@@ -17,7 +20,7 @@ lifecycle_app = typer.Typer(
 
 
 
-def _training_job_registry():
+def _training_job_registry() -> TrainingJobRegistry:
     from aviy.training.execution import TrainingJobRegistry
 
     database = Path(
