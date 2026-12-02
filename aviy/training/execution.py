@@ -1,0 +1,319 @@
+"""Authorization-bound contracts and durable lifecycle registry for training jobs.
+
+This module deliberately does not launch training. It supplies the identity,
+authorization guard, and state transitions used by later execution adapters.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import sqlite3
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Literal
+
+from aviy.training.authorization import (
+    TrainingApprovalScope,
+    build_training_scope,
+    fingerprint_prepared_dataset,
+    is_training_authorization_handle,
+    require_training_authorization,
+    training_configuration_fingerprint,
+    validate_training_dataset,
+)
+
+TrainingJobState = Literal[
+    "authorized_not_started",
+    "validating",
+    "queued",
+    "running",
+    "checkpointing",
+    "paused",
+    "evaluating",
+    "completed",
+    "failed",
+    "cancelled",
+]
+
+TERMINAL_STATES = frozenset({"completed", "failed", "cancelled"})
+_ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
+    "authorized_not_started": frozenset({"validating", "cancelled"}),
+    "validating": frozenset({"queued", "failed", "cancelled"}),
+    "queued": frozenset({"running", "failed", "cancelled"}),
+    "running": frozenset({"checkpointing", "paused", "evaluating", "failed", "cancelled"}),
+    "checkpointing": frozenset({"running", "paused", "failed"}),
+    "paused": frozenset({"validating", "cancelled"}),
+    "evaluating": frozenset({"completed", "failed"}),
+    "completed": frozenset(),
+    "failed": frozenset(),
+    "cancelled": frozenset(),
+}
+
+
+def _utc_now() -> str:
+    return datetime.now(UTC).isoformat(timespec="microseconds")
+
+
+def _canonical_digest(value: object) -> str:
+    encoded = json.dumps(
+        value, sort_keys=True, ensure_ascii=False, separators=(",", ":")
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+@dataclass(frozen=True)
+class TrainingJobContract:
+    """Immutable binding between one job, dataset, stage, and configuration."""
+
+    job_id: str
+    stage: str
+    dataset_fingerprint: str
+    training_configuration_fingerprint: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.job_id, str) or not self.job_id.strip():
+            raise ValueError("job_id must be a non-empty string")
+        if self.stage not in {
+            "tokenizer_training",
+            "supervised_finetuning",
+            "base_pretraining",
+        }:
+            raise ValueError("Unsupported training stage")
+        for field_name, value in (
+            ("dataset_fingerprint", self.dataset_fingerprint),
+            ("training_configuration_fingerprint", self.training_configuration_fingerprint),
+        ):
+            if not isinstance(value, str) or len(value) != 64:
+                raise ValueError(f"{field_name} must be a SHA-256 digest")
+            try:
+                bytes.fromhex(value)
+            except ValueError as exc:
+                raise ValueError(f"{field_name} must be a SHA-256 digest") from exc
+            if value != value.lower():
+                raise ValueError(f"{field_name} must use lowercase hexadecimal")
+
+    @property
+    def fingerprint(self) -> str:
+        return _canonical_digest(asdict(self))
+
+
+class TrainingExecutionGuard:
+    """Revalidate live authorization and immutable job inputs at each boundary."""
+
+    def __init__(
+        self,
+        *,
+        contract: TrainingJobContract,
+        dataset: object,
+        authorization: object,
+        expected_scope: TrainingApprovalScope,
+    ) -> None:
+        if not is_training_authorization_handle(authorization):
+            raise PermissionError("A durable training authorization is required")
+        if expected_scope.stage != contract.stage:
+            raise PermissionError("Authorization stage does not match the job")
+        if expected_scope.dataset_fingerprint != contract.dataset_fingerprint:
+            raise PermissionError("Authorization dataset scope does not match the job")
+        if (
+            expected_scope.training_configuration_fingerprint
+            != contract.training_configuration_fingerprint
+        ):
+            raise PermissionError("Authorization configuration scope does not match the job")
+        if fingerprint_prepared_dataset(dataset) != contract.dataset_fingerprint:
+            raise PermissionError("Prepared dataset fingerprint does not match the job")
+        self.contract = contract
+        self.dataset = dataset
+        self.authorization = authorization
+        self.expected_scope = expected_scope
+
+    @classmethod
+    def create(
+        cls,
+        *,
+        job_id: str,
+        stage: str,
+        dataset: object,
+        authorization: object,
+        training_configuration: dict[str, Any],
+        tokenizer_fingerprint: str | None,
+    ) -> TrainingExecutionGuard:
+        dataset_fingerprint = fingerprint_prepared_dataset(dataset)
+        configuration_fingerprint = training_configuration_fingerprint(
+            training_configuration
+        )
+        scope = build_training_scope(
+            authorization,
+            stage=stage,  # type: ignore[arg-type]
+            dataset_fingerprint=dataset_fingerprint,
+            tokenizer_fingerprint=tokenizer_fingerprint,
+            training_configuration=training_configuration,
+        )
+        contract = TrainingJobContract(
+            job_id=job_id,
+            stage=stage,
+            dataset_fingerprint=dataset_fingerprint,
+            training_configuration_fingerprint=configuration_fingerprint,
+        )
+        return cls(
+            contract=contract,
+            dataset=dataset,
+            authorization=authorization,
+            expected_scope=scope,
+        )
+
+    def verify(self) -> dict[str, Any]:
+        """Fail closed if data, source eligibility, expiry, revocation, or ledger changes."""
+        if fingerprint_prepared_dataset(self.dataset) != self.contract.dataset_fingerprint:
+            raise PermissionError("Prepared dataset changed after job validation")
+        validate_training_dataset(self.dataset, self.authorization)
+        receipt = require_training_authorization(
+            self.authorization, expected_scope=self.expected_scope
+        )
+        if not isinstance(receipt, dict) or not receipt:
+            raise PermissionError("Authorization verifier returned an invalid receipt")
+        return receipt
+
+
+@dataclass(frozen=True)
+class TrainingJobRecord:
+    job_id: str
+    stage: str
+    dataset_fingerprint: str
+    training_configuration_fingerprint: str
+    contract_fingerprint: str
+    state: TrainingJobState
+    created_at: str
+    updated_at: str
+    failure_reason: str | None = None
+
+
+class TrainingJobRegistry:
+    """SQLite-backed lifecycle registry with atomic transitions and duplicate protection."""
+
+    def __init__(self, database: str | Path) -> None:
+        self.database = Path(database).expanduser().absolute()
+        self.database.parent.mkdir(parents=True, exist_ok=True)
+        if self.database.exists() and self.database.is_symlink():
+            raise ValueError("Training job registry cannot be a symlink")
+        self._initialize()
+
+    def _connect(self) -> sqlite3.Connection:
+        connection = sqlite3.connect(str(self.database), timeout=10, isolation_level=None)
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA busy_timeout = 10000")
+        connection.execute("PRAGMA foreign_keys = ON")
+        return connection
+
+    def _initialize(self) -> None:
+        with self._connect() as connection:
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS training_jobs (
+                    job_id TEXT PRIMARY KEY,
+                    stage TEXT NOT NULL,
+                    dataset_fingerprint TEXT NOT NULL,
+                    training_configuration_fingerprint TEXT NOT NULL,
+                    contract_fingerprint TEXT NOT NULL,
+                    state TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    failure_reason TEXT
+                )
+                """
+            )
+
+    def register(self, contract: TrainingJobContract) -> TrainingJobRecord:
+        now = _utc_now()
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                connection.execute(
+                    """
+                    INSERT INTO training_jobs (
+                        job_id, stage, dataset_fingerprint,
+                        training_configuration_fingerprint, contract_fingerprint,
+                        state, created_at, updated_at, failure_reason
+                    ) VALUES (?, ?, ?, ?, ?, 'authorized_not_started', ?, ?, NULL)
+                    """,
+                    (
+                        contract.job_id,
+                        contract.stage,
+                        contract.dataset_fingerprint,
+                        contract.training_configuration_fingerprint,
+                        contract.fingerprint,
+                        now,
+                        now,
+                    ),
+                )
+                connection.commit()
+            except sqlite3.IntegrityError as exc:
+                connection.rollback()
+                raise ValueError("Training job ID is already registered") from exc
+            except Exception:
+                connection.rollback()
+                raise
+        record = self.get(contract.job_id)
+        if record is None:
+            raise RuntimeError("Registered training job could not be read back")
+        return record
+
+    def get(self, job_id: str) -> TrainingJobRecord | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM training_jobs WHERE job_id = ?", (job_id,)
+            ).fetchone()
+        return self._record(row) if row is not None else None
+
+    def transition(
+        self,
+        job_id: str,
+        *,
+        expected_state: TrainingJobState,
+        new_state: TrainingJobState,
+        failure_reason: str | None = None,
+    ) -> TrainingJobRecord:
+        if new_state not in _ALLOWED_TRANSITIONS.get(expected_state, frozenset()):
+            raise ValueError(f"Illegal training lifecycle transition: {expected_state} -> {new_state}")
+        if new_state == "failed":
+            if not isinstance(failure_reason, str) or not failure_reason.strip():
+                raise ValueError("A failure reason is required when failing a training job")
+        elif failure_reason is not None:
+            raise ValueError("failure_reason is only valid for the failed state")
+
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                cursor = connection.execute(
+                    """
+                    UPDATE training_jobs
+                    SET state = ?, updated_at = ?, failure_reason = ?
+                    WHERE job_id = ? AND state = ?
+                    """,
+                    (new_state, _utc_now(), failure_reason, job_id, expected_state),
+                )
+                if cursor.rowcount != 1:
+                    raise ValueError("Training job is missing or its state changed concurrently")
+                connection.commit()
+            except Exception:
+                connection.rollback()
+                raise
+        record = self.get(job_id)
+        if record is None:
+            raise RuntimeError("Training job disappeared after transition")
+        return record
+
+    @staticmethod
+    def _record(row: sqlite3.Row) -> TrainingJobRecord:
+        return TrainingJobRecord(
+            job_id=row["job_id"],
+            stage=row["stage"],
+            dataset_fingerprint=row["dataset_fingerprint"],
+            training_configuration_fingerprint=row["training_configuration_fingerprint"],
+            contract_fingerprint=row["contract_fingerprint"],
+            state=row["state"],
+            created_at=row["created_at"],
+            updated_at=row["updated_at"],
+            failure_reason=row["failure_reason"],
+        )
