@@ -557,7 +557,7 @@ def train_steps(
             or (offset + 1) % checkpoint_interval == 0
             or offset == steps - 1
         )
-        if should_checkpoint:
+        if should_checkpoint and checkpoint_path is not None:
             if execution_guard is not None:
                 execution_guard.verify()
             if job_registry is not None and execution_guard is not None:
