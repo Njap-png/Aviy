@@ -60,7 +60,9 @@ def _candidate_package(tmp_path: Path, source: dict[str, object], count: int = 2
     metadata_path = input_root / "source_metadata.json"
     metadata_path.write_text(json.dumps(metadata), encoding="utf-8")
     original_file = input_root / "source.jsonl"
-    original_bytes = b'{"synthetic":"original source bytes"}\\n'
+    original_bytes = "".join(
+        json.dumps(item, ensure_ascii=False) + "\n" for item in originals
+    ).encode("utf-8")
     original_file.write_bytes(original_bytes)
     (run_root / "ingestion_report.json").write_text(
         json.dumps({
