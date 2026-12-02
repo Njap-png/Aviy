@@ -286,8 +286,12 @@ def pretrain_base_model(
         scheduler_total_steps=scheduler_total_steps,
         scheduler_warmup_steps=scheduler_warmup_steps,
         minimum_learning_rate_ratio=minimum_learning_rate_ratio,
-        steps=steps,
-        checkpoint_interval=checkpoint_interval,
+        # Preserve the pre-registry approval contract for legacy direct calls.
+        # Registered jobs bind these execution limits into the signed scope.
+        steps=steps if job_registry is not None else None,
+        checkpoint_interval=(
+            checkpoint_interval if job_registry is not None else None
+        ),
     )
     expected_scope = build_training_scope(
         authorization,
