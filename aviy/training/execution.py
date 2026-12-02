@@ -9,11 +9,11 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from collections.abc import Iterator
 from typing import Any, Literal
 
 from aviy.training.authorization import (
@@ -45,7 +45,9 @@ _ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
     "authorized_not_started": frozenset({"validating", "cancelled"}),
     "validating": frozenset({"queued", "failed", "cancelled"}),
     "queued": frozenset({"running", "failed", "cancelled"}),
-    "running": frozenset({"checkpointing", "paused", "evaluating", "failed", "cancelled"}),
+    "running": frozenset(
+        {"checkpointing", "paused", "evaluating", "failed", "cancelled"}
+    ),
     "checkpointing": frozenset({"running", "paused", "failed"}),
     "paused": frozenset({"validating", "cancelled"}),
     "evaluating": frozenset({"completed", "failed"}),
@@ -100,11 +102,15 @@ class TrainingJobContract:
         if self.tokenizer_fingerprint is not None:
             value = self.tokenizer_fingerprint
             if not isinstance(value, str) or len(value) != 64:
-                raise ValueError("tokenizer_fingerprint must be a SHA-256 digest")
+                raise ValueError(
+                    "tokenizer_fingerprint must be a SHA-256 digest"
+                )
             try:
                 bytes.fromhex(value)
             except ValueError as exc:
-                raise ValueError("tokenizer_fingerprint must be a SHA-256 digest") from exc
+                raise ValueError(
+                    "tokenizer_fingerprint must be a SHA-256 digest"
+                ) from exc
             if value != value.lower():
                 raise ValueError("tokenizer_fingerprint must use lowercase hexadecimal")
 
@@ -134,7 +140,9 @@ class TrainingExecutionGuard:
             expected_scope.training_configuration_fingerprint
             != contract.training_configuration_fingerprint
         ):
-            raise PermissionError("Authorization configuration scope does not match the job")
+            raise PermissionError(
+                "Authorization configuration scope does not match the job"
+            )
         if expected_scope.tokenizer_fingerprint != contract.tokenizer_fingerprint:
             raise PermissionError("Authorization tokenizer scope does not match the job")
         if fingerprint_prepared_dataset(dataset) != contract.dataset_fingerprint:
@@ -219,7 +227,9 @@ class TrainingJobRegistry:
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
-        connection = sqlite3.connect(str(self.database), timeout=10, isolation_level=None)
+        connection = sqlite3.connect(
+            str(self.database), timeout=10, isolation_level=None
+        )
         try:
             connection.row_factory = sqlite3.Row
             connection.execute("PRAGMA busy_timeout = 10000")
@@ -299,7 +309,9 @@ class TrainingJobRegistry:
         failure_reason: str | None = None,
     ) -> TrainingJobRecord:
         if new_state not in _ALLOWED_TRANSITIONS.get(expected_state, frozenset()):
-            raise ValueError(f"Illegal training lifecycle transition: {expected_state} -> {new_state}")
+            raise ValueError(
+                f"Illegal training lifecycle transition: {expected_state} -> {new_state}"
+            )
         if new_state == "failed":
             if not isinstance(failure_reason, str) or not failure_reason.strip():
                 raise ValueError("A failure reason is required when failing a training job")
