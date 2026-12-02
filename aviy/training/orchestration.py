@@ -247,6 +247,25 @@ def _verify_ingestion_origin(
         if metadata.get(field) != expected:
             raise PermissionError("Original ingestion metadata conflicts with verified source.")
 
+    input_format = ingestion_report.get("input_format")
+    if not isinstance(input_format, str):
+        raise PermissionError("Original ingestion format is missing.")
+    from aviy.data_ingestion.service import _normalize_records, _parse_records
+
+    try:
+        parsed_records = _parse_records(source_bytes, input_format)
+        normalized_records = _normalize_records(
+            parsed_records, metadata, source_digest
+        )
+        expected_normalized = "".join(
+            json.dumps(record, ensure_ascii=False) + "\\n"
+            for record in normalized_records
+        ).encode("utf-8")
+    except (ValueError, TypeError, UnicodeDecodeError, RecursionError) as exc:
+        raise PermissionError("Original source bytes cannot reproduce normalized records.") from exc
+    if expected_normalized != records_bytes:
+        raise PermissionError("Normalized records do not reproduce from original source bytes.")
+
     originals: dict[str, dict[str, Any]] = {}
     try:
         with records_path.open("r", encoding="utf-8-sig") as stream:
