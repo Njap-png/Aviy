@@ -286,11 +286,16 @@ def load_verified_checkpoint(
     path: str | Path,
     *,
     map_location: str | torch.device = "cpu",
+    expected_digest: str | None = None,
 ) -> dict[str, Any]:
-    """Authenticate bytes, then deserialize using PyTorch's restricted loader."""
+    """Authenticate bytes and an optional registry digest before safe deserialization."""
     source = Path(path)
     with source.open("rb") as stream:
-        _verify_open_checkpoint(stream, source)
+        actual_digest = _verify_open_checkpoint(stream, source)
+        if expected_digest is not None and not hmac.compare_digest(
+            actual_digest, expected_digest
+        ):
+            raise PermissionError("Checkpoint digest does not match the registered job")
         stream.seek(len(MAGIC) + SIGNATURE_SIZE)
         try:
             payload = torch.load(
