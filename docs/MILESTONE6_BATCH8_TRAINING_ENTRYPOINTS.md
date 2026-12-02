@@ -37,15 +37,28 @@ This batch does not launch training, approve any data, change source eligibility
 
 ## Acceptance criteria
 
-- [ ] Tokenizer, base-pretraining, and SFT execution paths are connected to the optional coordinator/registry.
-- [ ] Training engine periodically writes immutable step-specific artifacts and registers each path/digest/step/contract before returning to the running state.
-- [ ] Explicit operator pause requires a positive process-stopped assertion and an expected-state update.
-- [ ] Resume reserves a paused job once, verifies the exact registered artifact path, checkpoint identity and digest, rechecks authorization, and only then restores state.
-- [ ] A caught Python-level interruption preserves a paused recovery point only when a complete checkpoint registration exists; otherwise it fails closed.
-- [ ] Duplicate execution, concurrent resume, revocation, tampering, path substitution, caught interruption, and interrupted checkpoint registration are covered by regression tests.
-- [ ] CLI job inspection, stale assessment, and explicit pause commands are covered by tests.
-- [ ] Full Windows pytest suite, Ruff, and Pyright pass.
-- [ ] Dedicated Windows verification checkout is clean and synchronized to the final Batch 8 commit.
+- [x] Tokenizer, base-pretraining, and SFT execution paths are connected to the optional coordinator/registry.
+- [x] Training engine periodically writes immutable step-specific artifacts and registers each path/digest/step/contract before returning to the running state.
+- [x] Explicit operator pause requires a positive process-stopped assertion and an expected-state update.
+- [x] Resume reserves a paused job once, verifies the exact registered artifact path, checkpoint identity and digest, rechecks authorization, and only then restores state.
+- [x] A caught Python-level interruption preserves a paused recovery point only when a complete checkpoint registration exists; otherwise it fails closed.
+- [x] Duplicate execution, concurrent resume, revocation, tampering, path substitution, caught interruption, and interrupted checkpoint registration are covered by regression tests.
+- [x] CLI job inspection, stale assessment, and explicit pause commands are covered by tests.
+- [x] Full Windows pytest suite, Ruff, and Pyright pass.
+- [x] Dedicated Windows verification checkout is clean and synchronized to the final Batch 8 code commit.
+
+## Verification status
+
+Batch 8 implementation is committed to `codex/milestone-6-batch-8-training-entrypoints` and passed the user's dedicated Windows verification checkout at code commit `4abcde81a83e5dfa152b4af07325e374c4d46e78`.
+
+- Full pytest suite: **841 passed, 6 skipped** in 309.71 seconds.
+- Ruff: **All checks passed** (`ruff check aviy tests scripts`).
+- Pyright: **0 errors, 0 warnings, 0 informations**.
+- Git working tree: clean after verification.
+- Local branch and origin branch: synchronized at the expected code commit.
+
+Batch 8 is technically verified. This verification does not authorize or launch training, approve datasets or tokenizer use, create legal clearance, or merge the branch. The branch remains unmerged pending separate review and authorization.
+ed to the final Batch 8 commit.
 
 ## Verification status
 
