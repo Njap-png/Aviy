@@ -314,7 +314,7 @@ class TrainingJobRegistry:
             )
         if new_state == "failed":
             if not isinstance(failure_reason, str) or not failure_reason.strip():
-                raise ValueError("A failure reason is required when failing a training job")
+                raise ValueError("failure reason is required when failing a training job")
         elif failure_reason is not None:
             raise ValueError("failure_reason is only valid for the failed state")
 
