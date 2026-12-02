@@ -121,6 +121,7 @@ def pretrain(
     checkpoint: Path = typer.Option(..., "--checkpoint"),  # noqa: B008
     report_path: Path = typer.Option(Path("reports/base_pretraining_report.json"), "--report"),  # noqa: B008
     steps: int = typer.Option(100, "--steps", min=1),
+    checkpoint_interval: int = typer.Option(50, "--checkpoint-interval", min=1),
     batch_size: int = typer.Option(4, "--batch-size", min=1),
     learning_rate: float = typer.Option(1e-4, "--learning-rate", min=0.0),
     device: str = typer.Option("auto", "--device"),
@@ -193,6 +194,7 @@ def pretrain(
             tokenizer,
             prepared,
             steps=steps,
+            checkpoint_interval=checkpoint_interval,
             batch_size=batch_size,
             learning_rate=learning_rate,
             device_name=device,
