@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import sqlite3
 from typing import cast
 
 import pytest
@@ -274,12 +275,16 @@ def test_registry_lists_jobs_in_deterministic_bounded_order(tmp_path) -> None:
             )
         )
 
+    with sqlite3.connect(registry.database) as connection:
+        connection.execute(
+            "UPDATE training_jobs SET updated_at = ?",
+            ("2026-01-01T00:00:00+00:00",),
+        )
+
     records = registry.list_jobs()
-    assert {record.job_id for record in records} == {"job-a", "job-b", "job-c"}
+    assert [record.job_id for record in records] == ["job-a", "job-b", "job-c"]
     assert len(registry.list_jobs(limit=2)) == 2
-    assert [record.job_id for record in registry.list_jobs(limit=3)] == [
-        "job-a", "job-b", "job-c"
-    ]
+    assert registry.list_jobs(limit=2) == records[:2]
 
 
 @pytest.mark.parametrize("limit", [0, -1, 1001, True, 1.5])
