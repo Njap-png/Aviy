@@ -21,6 +21,7 @@ from aviy.data.pipeline import (
     DatasetRecord,
     PreparedDataset,
     prepare_dataset,
+    normalize_text,
     write_jsonl,
 )
 from aviy.training.autonomous import (
@@ -205,7 +206,7 @@ def _verify_ingestion_origin(
                     raise PermissionError(
                         f"Original ingestion record identity/content is invalid at line {line_number}."
                     )
-                originals[record_id] = " ".join(text.split())
+                originals[record_id] = normalize_text(text)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
         raise PermissionError("Original ingestion records are missing or invalid.") from exc
     for candidate in candidates:
