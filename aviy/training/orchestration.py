@@ -237,10 +237,13 @@ def _verify_ingestion_origin(
         provenance = _read_json(provenance_path, "URL retrieval provenance")
         try:
             final_url = urlsplit(provenance.get("final_url", ""))
-            final_host = final_url.hostname.casefold() if final_url.hostname else ""
+            final_host = (
+                final_url.hostname.rstrip(".").encode("idna").decode("ascii").casefold()
+                if final_url.hostname else ""
+            )
             final_port = final_url.port
             original_url = urlsplit(provenance.get("original_url", ""))
-        except (AttributeError, ValueError):
+        except (AttributeError, UnicodeError, ValueError):
             final_url = None
             final_host = ""
             final_port = None
