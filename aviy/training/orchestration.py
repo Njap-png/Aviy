@@ -13,9 +13,10 @@ import os
 import shutil
 import tempfile
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass, fields
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 from urllib.parse import urlsplit
 
 from aviy.data.pipeline import (
@@ -27,12 +28,12 @@ from aviy.data.pipeline import (
     read_jsonl,
     write_jsonl,
 )
+from aviy.training.authorization import TrainingStage, fingerprint_prepared_dataset
 from aviy.training.autonomous import (
     AutonomousTrainingAuthority,
     EligibilityDecision,
     MachineTrainingAuthorization,
 )
-from aviy.training.authorization import TrainingStage, fingerprint_prepared_dataset
 
 
 @dataclass(frozen=True)
