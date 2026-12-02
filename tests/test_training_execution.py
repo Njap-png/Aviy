@@ -7,6 +7,7 @@ import pytest
 
 from aviy.training import execution
 
+
 def _digest(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
 
