@@ -292,10 +292,21 @@ def load_verified_checkpoint(
     source = Path(path)
     with source.open("rb") as stream:
         actual_digest = _verify_open_checkpoint(stream, source)
-        if expected_digest is not None and not hmac.compare_digest(
-            actual_digest, expected_digest
-        ):
-            raise PermissionError("Checkpoint digest does not match the registered job")
+        if expected_digest is not None:
+            if (
+                not isinstance(expected_digest, str)
+                or len(expected_digest) != 64
+                or expected_digest != expected_digest.lower()
+            ):
+                raise ValueError("Expected checkpoint digest is invalid")
+            try:
+                bytes.fromhex(expected_digest)
+            except ValueError as exc:
+                raise ValueError("Expected checkpoint digest is invalid") from exc
+            if not hmac.compare_digest(actual_digest, expected_digest):
+                raise PermissionError(
+                    "Checkpoint digest does not match the registered job"
+                )
         stream.seek(len(MAGIC) + SIGNATURE_SIZE)
         try:
             payload = torch.load(
