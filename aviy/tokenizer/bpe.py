@@ -289,8 +289,10 @@ class ByteBPETokenizer:
             fingerprint_prepared_dataset,
             is_training_authorization_handle,
             require_training_authorization,
+            training_configuration_fingerprint,
             validate_training_dataset,
         )
+        from aviy.training.execution import TrainingExecutionGuard, TrainingJobContract
 
         machine_authorized = is_training_authorization_handle(authorization) and not hasattr(
             authorization, "approval_id"
@@ -328,11 +330,33 @@ class ByteBPETokenizer:
             authorization,
             expected_scope=expected_scope,
         )
-        return cls.train(
+        dataset_fingerprint = fingerprint_prepared_dataset(dataset)
+        configuration_fingerprint = training_configuration_fingerprint(
+            training_configuration
+        )
+        execution_guard = TrainingExecutionGuard(
+            contract=TrainingJobContract(
+                job_id=(
+                    f"tokenizer-{dataset_fingerprint[:16]}-"
+                    f"{configuration_fingerprint[:16]}"
+                ),
+                stage="tokenizer_training",
+                dataset_fingerprint=dataset_fingerprint,
+                training_configuration_fingerprint=configuration_fingerprint,
+                tokenizer_fingerprint=None,
+            ),
+            dataset=dataset,
+            authorization=authorization,
+            expected_scope=expected_scope,
+        )
+        execution_guard.verify()
+        tokenizer = cls.train(
             training_texts,
             vocabulary_size=vocabulary_size,
             minimum_pair_frequency=minimum_pair_frequency,
         )
+        execution_guard.verify()
+        return tokenizer
 
     def encode(self, text: str) -> list[int]:
         """Encode text using a priority queue while preserving BPE merge order."""
