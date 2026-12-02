@@ -378,7 +378,7 @@ def test_registry_events_track_registration_and_successful_transitions_atomicall
         registry.transition(
             contract.job_id,
             expected_state="authorized_not_started",
-            new_state="queued",
+            new_state="validating",
         )
     registry.transition(
         contract.job_id, expected_state="validating", new_state="queued"
