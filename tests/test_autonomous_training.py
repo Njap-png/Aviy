@@ -440,6 +440,9 @@ def test_registry_conflict_and_changed_evidence_block_machine_authorization(
     assert not conflicting.eligible
     assert "source_registry_conflict" in conflicting.reasons
 
+    machine.source_registry.write_text(
+        '{"schema_version":"1.0","sources":[]}', encoding="utf-8"
+    )
     missing_registration = machine.evaluate_source(
         _source(), evidence, stage="supervised_finetuning"
     )
