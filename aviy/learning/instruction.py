@@ -29,9 +29,11 @@ from aviy.training.authorization import (
     fingerprint_prepared_dataset,
     is_training_authorization_handle,
     require_training_authorization,
+    training_configuration_fingerprint,
     validate_training_dataset,
 )
 from aviy.training.engine import load_checkpoint, save_checkpoint
+from aviy.training.execution import TrainingExecutionGuard, TrainingJobContract
 from aviy.training.losses import causal_language_model_loss
 
 
@@ -443,6 +445,26 @@ def train_supervised_finetuning(
     approval_receipt = require_training_authorization(
         authorization, expected_scope=expected_scope
     )
+    dataset_fingerprint = _dataset_fingerprint(dataset)
+    tokenizer_hash = _tokenizer_fingerprint(tokenizer)
+    configuration_fingerprint = training_configuration_fingerprint(
+        training_settings
+    )
+    execution_guard = TrainingExecutionGuard(
+        contract=TrainingJobContract(
+            job_id=(
+                f"sft-{dataset_fingerprint[:16]}-"
+                f"{configuration_fingerprint[:16]}"
+            ),
+            stage="supervised_finetuning",
+            dataset_fingerprint=dataset_fingerprint,
+            training_configuration_fingerprint=configuration_fingerprint,
+            tokenizer_fingerprint=tokenizer_hash,
+        ),
+        dataset=dataset,
+        authorization=authorization,
+        expected_scope=expected_scope,
+    )
 
     device = torch.device(device_name)
     model.to(device)
@@ -457,6 +479,7 @@ def train_supervised_finetuning(
     if resume_from_checkpoint is None:
         set_seed(seed)
     else:
+        execution_guard.verify()
         from aviy.training.checkpoints import load_verified_checkpoint
 
         inspected = load_verified_checkpoint(resume_from_checkpoint, map_location="cpu")
@@ -551,12 +574,14 @@ def train_supervised_finetuning(
                 gradient_norm = nn.utils.clip_grad_norm_(parameters, 1.0)
                 if not torch.isfinite(gradient_norm):
                     raise FloatingPointError("Non-finite instruction gradient norm")
+                execution_guard.verify()
                 optimizer.step()
 
                 losses.append(float(loss.detach().cpu()))
                 response_tokens_seen += token_count
                 global_step += 1
 
+            execution_guard.verify()
             model.eval()
             with torch.no_grad():
                 validation_loss = _evaluate_instruction_loss(
@@ -569,6 +594,7 @@ def train_supervised_finetuning(
                 validation_losses.append(validation_loss)
 
             if checkpoint_path is not None:
+                execution_guard.verify()
                 save_checkpoint(
                     checkpoint_path,
                     model=model,
