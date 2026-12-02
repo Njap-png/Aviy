@@ -615,6 +615,11 @@ def test_stale_job_assessment_is_read_only_and_classifies_recovery_paths(
     )
     by_id = {item.job_id: item for item in assessments}
 
+    assert [item.job_id for item in assessments] == [
+        "old-paused-missing",
+        "old-paused-ready",
+        "old-running",
+    ]
     assert set(by_id) == {
         running.job_id,
         paused_ready.job_id,
