@@ -21,7 +21,7 @@ from aviy.training.checkpoints import (
     load_legacy_checkpoint,
     load_verified_checkpoint,
 )
-from aviy.training.execution import TrainingExecutionGuard
+from aviy.training.execution import TrainingExecutionGuard, TrainingJobRegistry
 from aviy.training.schedules import warmup_cosine_scheduler
 
 
@@ -362,7 +362,11 @@ def train_steps(
     minimum_learning_rate_ratio: float = 0.0,
     checkpoint_metadata: dict[str, Any] | None = None,
     execution_guard: TrainingExecutionGuard | None = None,
+    job_registry: TrainingJobRegistry | None = None,
+    expected_checkpoint_digest: str | None = None,
 ) -> dict[str, object]:
+    if job_registry is not None and execution_guard is None:
+        raise ValueError("A job registry requires a governed execution guard")
     if isinstance(steps, bool) or not isinstance(steps, int) or steps < 1:
         raise ValueError("steps must be a positive integer")
     if (
@@ -478,6 +482,7 @@ def train_steps(
                 "workflow": checkpoint_metadata or {},
             },
             execution_guard=execution_guard,
+            expected_checkpoint_digest=expected_checkpoint_digest,
         )
         start_step = restored["step"]
         seed = restored["seed"]
@@ -544,6 +549,12 @@ def train_steps(
     if checkpoint_path is not None:
         if execution_guard is not None:
             execution_guard.verify()
+        if job_registry is not None and execution_guard is not None:
+            job_registry.transition(
+                execution_guard.contract.job_id,
+                expected_state="running",
+                new_state="checkpointing",
+            )
         save_checkpoint(
             checkpoint_path,
             model=model,
@@ -560,6 +571,17 @@ def train_steps(
             },
             execution_guard=execution_guard,
         )
+        if job_registry is not None and execution_guard is not None:
+            job_registry.record_checkpoint(
+                execution_guard.contract,
+                checkpoint_path=checkpoint_path,
+                guard=execution_guard,
+            )
+            job_registry.transition(
+                execution_guard.contract.job_id,
+                expected_state="checkpointing",
+                new_state="running",
+            )
 
     if device.type == "cuda":
         torch.cuda.synchronize(device)
