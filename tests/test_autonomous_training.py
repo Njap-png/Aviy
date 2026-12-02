@@ -329,6 +329,50 @@ def test_base_pretraining_rejects_cc_by_source_even_when_other_stages_allow_it(
     assert "license_not_permitted_or_missing" in decision.reasons
 
 
+@pytest.mark.parametrize(
+    ("field", "replacement"),
+    [
+        ("language", "fr"),
+        ("jurisdiction", "GB"),
+        ("source_category", "unlisted"),
+        ("rights_status", "uncertain"),
+        ("restrictions", ["noncommercial"]),
+        ("source_uri", "https://example.org/other"),
+        ("revision", "revision-2"),
+        ("license_id", "CC0-1.0"),
+    ],
+)
+def test_registry_rejects_caller_mutated_source_metadata(
+    tmp_path, monkeypatch, field, replacement
+):
+    machine, _ledger, evidence_key = _authority(tmp_path, monkeypatch)
+    source = {**_source(), field: replacement}
+    evidence = _evidence(evidence_key, machine.evidence_root)
+
+    decision = machine.evaluate_source(
+        source, evidence, stage="supervised_finetuning"
+    )
+
+    assert not decision.eligible
+    assert "source_registry_conflict" in decision.reasons
+
+
+def test_registry_rejects_missing_required_source_metadata(
+    tmp_path, monkeypatch
+):
+    machine, _ledger, evidence_key = _authority(tmp_path, monkeypatch)
+    source = _source()
+    del source["jurisdiction"]
+    evidence = _evidence(evidence_key, machine.evidence_root)
+
+    decision = machine.evaluate_source(
+        source, evidence, stage="supervised_finetuning"
+    )
+
+    assert not decision.eligible
+    assert "source_registry_metadata_incomplete" in decision.reasons
+
+
 def test_pending_registry_entry_cannot_be_machine_authorized(tmp_path, monkeypatch):
     machine, _ledger, evidence_key = _authority(tmp_path, monkeypatch)
     evidence = _evidence(evidence_key, machine.evidence_root)
