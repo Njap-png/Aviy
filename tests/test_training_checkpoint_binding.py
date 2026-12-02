@@ -215,3 +215,23 @@ def test_registry_requires_authenticated_checkpoint_for_paused_job_resume(
     resumed_record = registry.get(contract.job_id)
     assert resumed_record is not None
     assert resumed_record.state == "validating"
+    assert resumed_record.checkpoint_digest is not None
+
+    restore_model, restore_optimizer = _model_and_optimizer()
+    restored = load_checkpoint(
+        checkpoint,
+        model=restore_model,
+        optimizer=restore_optimizer,
+        execution_guard=guard,
+        expected_checkpoint_digest=resumed_record.checkpoint_digest,
+    )
+    assert restored["step"] == 11
+
+    with pytest.raises(PermissionError, match="digest does not match"):
+        load_checkpoint(
+            checkpoint,
+            model=restore_model,
+            optimizer=restore_optimizer,
+            execution_guard=guard,
+            expected_checkpoint_digest=_digest("wrong-checkpoint"),
+        )
