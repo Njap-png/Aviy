@@ -10,9 +10,9 @@ from pathlib import Path
 import pytest
 
 from aviy.training.orchestration import (
+    discover_prepare_and_authorize,
     load_governed_training_authorization,
     load_governed_training_dataset,
-    discover_prepare_and_authorize,
     prepare_governed_training_package,
 )
 from tests.test_autonomous_training import _authority, _evidence, _source
