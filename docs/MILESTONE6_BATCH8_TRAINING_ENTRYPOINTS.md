@@ -1,0 +1,51 @@
+# Milestone 6 — Batch 8: Training Entry-Point Integration
+
+## Purpose
+
+Connect the M6 governed execution primitives to the actual tokenizer, base-pretraining, and supervised-fine-tuning APIs before the next Windows verification pass.
+
+This batch does not launch training, approve any data, change source eligibility, or relax M3/M5 governance.
+
+## Implemented scope
+
+- Tokenizer training can optionally execute through `TrainingJobCoordinator` and a durable `TrainingJobRegistry`.
+- Base pretraining can execute through the coordinator and registry. The pretraining CLI supplies the registry at `AVIY_TRAINING_JOB_DB`, defaulting to `data/aviy_training_jobs.sqlite3`.
+- SFT accepts an optional registry and uses the same coordinator lifecycle.
+- Checkpoint creation in base pretraining and SFT moves the registered job through `running -> checkpointing -> running`, authenticates and registers the checkpoint digest/step/contract, and appends the operational event atomically with registry metadata.
+- Base pretraining supports periodic checkpointing through `checkpoint_interval`; the CLI default is 50 optimizer steps. The final step is checkpointed even when it is not an interval boundary.
+- Step count and checkpoint cadence are included in the pretraining configuration fingerprint. SFT epoch target is included in its training configuration fingerprint.
+- Explicit resume is available through `TrainingJobCoordinator.execute_resume`. It requires an existing paused job, the exact contract, a registered checkpoint digest and step, successful checkpoint authentication, and fresh live authorization before model/optimizer restoration. The digest is checked again at the actual checkpoint load.
+- An operator can pause a job only by explicitly confirming that its process has stopped. The registry itself does not inspect process liveness.
+- The `aviy model jobs`, `aviy model stale`, and `aviy model pause-job` commands expose bounded inspection and explicit operator pause. They use the same `AVIY_TRAINING_JOB_DB` path as pretraining.
+
+## Operational commands
+
+- `aviy model jobs --limit 100`: list recent job records.
+- `aviy model stale --stale-before 2026-12-01T00:00:00+03:00`: read-only stale-job assessment. The cutoff must include a timezone.
+- `aviy model pause-job JOB_ID --expected-state running --confirm-process-stopped`: operator assertion that the process has independently been confirmed stopped. Use `checkpointing` as the expected state only when that is the actual registered state.
+- `aviy pretrain ... --checkpoint-interval 50`: save periodic checkpoints. The existing approval, corpus, source registry, and manifest gates remain mandatory.
+- `--resume-from` on pretraining requires a matching paused registry job and its registered authenticated checkpoint; it does not accept an arbitrary checkpoint as an operational recovery.
+
+## Safety boundaries
+
+- No automatic stale-job state changes, process-death inference, worker, scheduler, lease, heartbeat, retry, or automatic restart is introduced.
+- A process interruption that leaves a job in `running` or `checkpointing` requires an operator to establish that the process is stopped before using the pause command.
+- A checkpoint is not resumable merely because a file exists. It must be registered to the exact job contract and pass HMAC authentication, digest, step, and live-authorization checks.
+- Duplicate job IDs are rejected by SQLite. The deterministic contract-derived job IDs intentionally prevent an accidental second execution of the same stage/data/configuration.
+- The operational registry remains separate from the M3 signed governance ledger.
+- Base pretraining remains subject to the verified public-domain source and corpus authorization gates. No real corpus or tokenizer approval is created by this batch.
+
+## Acceptance criteria
+
+- [ ] Tokenizer, base-pretraining, and SFT execution paths are connected to the optional coordinator/registry.
+- [ ] Training engine periodically checkpoints and registers each checkpoint before returning to the running state.
+- [ ] Explicit operator pause requires a positive process-stopped assertion and an expected-state update.
+- [ ] Resume reserves a paused job once, verifies exact checkpoint identity and digest, rechecks authorization, and only then restores state.
+- [ ] Duplicate execution, concurrent resume, revocation, tampering, and interrupted checkpoint registration are covered by regression tests.
+- [ ] CLI job inspection, stale assessment, and explicit pause commands are covered by tests.
+- [ ] Full Windows pytest suite, Ruff, and Pyright pass.
+- [ ] Dedicated Windows verification checkout is clean and synchronized to the final Batch 8 commit.
+
+## Verification status
+
+Implementation is committed to `codex/milestone-6-batch-8-training-entrypoints`. Windows verification has not yet been requested or performed. Acceptance boxes remain unchecked until the user's Windows gates pass.
