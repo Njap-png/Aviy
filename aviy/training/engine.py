@@ -54,6 +54,8 @@ def save_checkpoint(
         raise ValueError("Checkpoint step cannot be negative.")
 
     checkpoint_metadata = dict(metadata) if metadata is not None else {}
+    if execution_guard is None and "aviy_execution" in checkpoint_metadata:
+        raise ValueError("Governed checkpoint metadata requires an execution guard")
     if execution_guard is not None:
         execution_guard.verify()
         if "aviy_execution" in checkpoint_metadata:
