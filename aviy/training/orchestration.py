@@ -20,8 +20,8 @@ from typing import Any, Mapping
 from aviy.data.pipeline import (
     DatasetRecord,
     PreparedDataset,
-    prepare_dataset,
     normalize_text,
+    prepare_dataset,
     write_jsonl,
 )
 from aviy.training.autonomous import (
@@ -266,7 +266,9 @@ def _to_dataset_records(
             or candidate_language != language
         ):
             raise PermissionError("Candidate record provenance conflicts with verified source.")
-        if not isinstance(category, str) or category not in allowed_categories:
+        if not isinstance(category, str) or (
+            allowed_categories and category not in allowed_categories
+        ):
             raise PermissionError("Candidate record category is missing or not permitted.")
         if (
             candidate.get("candidate_preparation_status") != "PENDING_HUMAN_REVIEW"
