@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
@@ -33,7 +34,7 @@ def list_training_jobs(
     try:
         records = _training_job_registry().list_jobs(limit=limit)
         typer.echo(json.dumps([asdict(record) for record in records], indent=2))
-    except (ValueError, OSError, RuntimeError) as exc:
+    except (ValueError, OSError, RuntimeError, sqlite3.Error) as exc:
         typer.echo(f"Training job listing failed: {exc}", err=True)
         raise typer.Exit(code=1) from exc
 
@@ -82,7 +83,7 @@ def pause_training_job(
             confirmed_process_stopped=confirm_process_stopped,
         )
         typer.echo(json.dumps(asdict(record), indent=2))
-    except (ValueError, PermissionError, OSError, RuntimeError) as exc:
+    except (ValueError, PermissionError, OSError, RuntimeError, sqlite3.Error) as exc:
         typer.echo(f"Operator pause rejected: {exc}", err=True)
         raise typer.Exit(code=1) from exc
 
