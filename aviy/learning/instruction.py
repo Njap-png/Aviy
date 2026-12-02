@@ -620,7 +620,7 @@ def train_supervised_finetuning(
                     target_checkpoint_path = (
                         versioned_checkpoint_path(checkpoint_path, global_step)
                         if job_registry is not None
-                        else checkpoint_path
+                        else Path(checkpoint_path)
                     )
                     latest_checkpoint_path = target_checkpoint_path
                     execution_guard.verify()
