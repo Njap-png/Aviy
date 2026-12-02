@@ -163,21 +163,80 @@ def _verify_ingestion_origin(
     source: Mapping[str, Any],
     ingestion_root: str | Path,
 ) -> None:
-    """Bind candidate records back to the immutable local ingestion artifacts."""
+    """Bind candidate records to the local ingestion artifacts and provenance."""
     ingestion_id = report.get("ingestion_id")
     root = Path(ingestion_root).expanduser().resolve(strict=True)
     run_dir = (root / "runs" / str(ingestion_id)).resolve(strict=True)
     if not run_dir.is_relative_to(root) or run_dir.parent != (root / "runs").resolve():
         raise PermissionError("Ingestion run escapes the configured ingestion root.")
-    records_path = (run_dir / "input" / "normalized_records.jsonl").resolve(strict=True)
-    metadata_path = (run_dir / "input" / "source_metadata.json").resolve(strict=True)
-    if not records_path.is_relative_to(run_dir) or not metadata_path.is_relative_to(run_dir):
-        raise PermissionError("Ingestion input escapes its run directory.")
+    input_dir = (run_dir / "input").resolve(strict=True)
+    records_path = (input_dir / "normalized_records.jsonl").resolve(strict=True)
+    metadata_path = (input_dir / "source_metadata.json").resolve(strict=True)
     if (
-        _sha256_bytes(records_path.read_bytes()) != report.get("input_records_sha256")
-        or _sha256_bytes(metadata_path.read_bytes()) != report.get("source_metadata_sha256")
+        not input_dir.is_relative_to(run_dir)
+        or not records_path.is_relative_to(input_dir)
+        or not metadata_path.is_relative_to(input_dir)
+    ):
+        raise PermissionError("Ingestion input escapes its run directory.")
+
+    ingestion_report = _read_json(run_dir / "ingestion_report.json", "Original ingestion report")
+    if (
+        ingestion_report.get("ingestion_id") != ingestion_id
+        or ingestion_report.get("status") == "INGESTED_EVALUATION_FAILED"
+        or ingestion_report.get("original_file_preserved") is not True
+        or ingestion_report.get("production_source_registry_changed") is not False
+        or ingestion_report.get("records_approved_for_training") is not False
+        or ingestion_report.get("tokenizer_training_authorized") is not False
+        or ingestion_report.get("pretraining_authorized") is not False
+        or ingestion_report.get("training_started") is not False
+    ):
+        raise PermissionError("Original ingestion report is invalid or not safely pending.")
+
+    records_bytes = records_path.read_bytes()
+    metadata_bytes = metadata_path.read_bytes()
+    if (
+        _sha256_bytes(records_bytes) != report.get("input_records_sha256")
+        or _sha256_bytes(records_bytes) != ingestion_report.get("normalized_records_sha256")
+        or _sha256_bytes(metadata_bytes) != report.get("source_metadata_sha256")
     ):
         raise PermissionError("Original ingestion inputs no longer match candidate provenance.")
+
+    original_filename = ingestion_report.get("original_filename")
+    if (
+        not isinstance(original_filename, str)
+        or not original_filename
+        or Path(original_filename).name != original_filename
+    ):
+        raise PermissionError("Original ingestion filename is invalid.")
+    original_file = (input_dir / original_filename).resolve(strict=True)
+    if not original_file.is_relative_to(input_dir):
+        raise PermissionError("Original source file escapes the ingestion input directory.")
+    source_bytes = original_file.read_bytes()
+    source_digest = _sha256_bytes(source_bytes)
+    if source_digest != ingestion_report.get("input_sha256"):
+        raise PermissionError("Original downloaded source bytes no longer match ingestion.")
+
+    provenance_path = (run_dir / "url_retrieval_provenance.json").resolve()
+    provenance_present = report.get("url_retrieval_provenance_present")
+    if provenance_present is True:
+        if not provenance_path.is_file() or not provenance_path.is_relative_to(run_dir):
+            raise PermissionError("URL retrieval provenance is missing or outside the run.")
+        provenance = _read_json(provenance_path, "URL retrieval provenance")
+        if (
+            provenance != report.get("url_retrieval_provenance")
+            or provenance.get("sha256") != source_digest
+            or provenance.get("bytes") != len(source_bytes)
+            or provenance.get("original_url") != source.get("source_uri")
+            or provenance.get("legal_rights_independently_verified") is not False
+            or provenance.get("records_approved_for_training") is not False
+            or provenance.get("tokenizer_training_authorized") is not False
+            or provenance.get("pretraining_authorized") is not False
+            or provenance.get("training_started") is not False
+        ):
+            raise PermissionError("URL retrieval provenance does not match original source bytes.")
+    elif provenance_present is not False or report.get("url_retrieval_provenance") is not None:
+        raise PermissionError("Candidate package URL provenance state is inconsistent.")
+
     metadata = _read_json(metadata_path, "Original ingestion source metadata")
     for field, expected in (
         ("source_id", source.get("source_id")),
@@ -187,7 +246,8 @@ def _verify_ingestion_origin(
     ):
         if metadata.get(field) != expected:
             raise PermissionError("Original ingestion metadata conflicts with verified source.")
-    originals: dict[str, str] = {}
+
+    originals: dict[str, dict[str, Any]] = {}
     try:
         with records_path.open("r", encoding="utf-8-sig") as stream:
             for line_number, line in enumerate(stream, start=1):
@@ -204,22 +264,37 @@ def _verify_ingestion_origin(
                     or record_id != record_id.strip()
                     or record_id in originals
                     or not isinstance(text, str)
+                    or item.get("source_id") != source.get("source_id")
+                    or item.get("source_uri") != source.get("source_uri")
+                    or item.get("source_revision") != source.get("revision")
+                    or item.get("license_id") != source.get("license_id")
+                    or item.get("language") != source.get("language")
                 ):
                     raise PermissionError(
-                        f"Original ingestion record identity/content is invalid at line {line_number}."
+                        f"Original ingestion record provenance/content is invalid at line {line_number}."
                     )
-                originals[record_id] = normalize_text(text)
+                originals[record_id] = {
+                    "text": normalize_text(text),
+                    "record": item,
+                }
     except (OSError, UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
         raise PermissionError("Original ingestion records are missing or invalid.") from exc
     for candidate in candidates:
         record_id = candidate.get("record_id")
         text = candidate.get("text")
-        if (
-            not isinstance(record_id, str)
-            or record_id not in originals
-            or text != originals[record_id]
-        ):
+        original = originals.get(record_id) if isinstance(record_id, str) else None
+        if original is None or text != original["text"]:
             raise PermissionError("Candidate record does not match its original ingested record.")
+        item = original["record"]
+        for candidate_field, original_field in (
+            ("source_id", "source_id"),
+            ("source_uri", "source_uri"),
+            ("source_revision", "source_revision"),
+            ("license_id", "license_id"),
+            ("language", "language"),
+        ):
+            if candidate.get(candidate_field) != item.get(original_field):
+                raise PermissionError("Candidate record provenance changed after ingestion.")
 
 
 def _to_dataset_records(
@@ -243,7 +318,7 @@ def _to_dataset_records(
         text = candidate.get("text")
         candidate_source = candidate.get("source_id", source_id)
         candidate_uri = candidate.get("source_uri", source_uri)
-        candidate_revision = candidate.get("dataset_revision", revision)
+        candidate_revision = candidate.get("source_revision", candidate.get("dataset_revision", revision))
         candidate_license = candidate.get("license_id", candidate.get("license", license_id))
         candidate_language = candidate.get("language")
         category = candidate.get("content_category", candidate.get("category"))
