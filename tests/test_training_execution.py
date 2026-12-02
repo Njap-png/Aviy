@@ -13,7 +13,9 @@ def _digest(value: str) -> str:
 
 def test_job_contract_rejects_invalid_stage_and_fingerprints() -> None:
     with pytest.raises(ValueError, match="Unsupported training stage"):
-        execution.TrainingJobContract("job-1", "unknown", _digest("data"), _digest("config"))
+        execution.TrainingJobContract(  # type: ignore[arg-type]
+            "job-1", "unknown", _digest("data"), _digest("config")
+        )
 
     with pytest.raises(ValueError, match="SHA-256"):
         execution.TrainingJobContract("job-1", "supervised_finetuning", "bad", _digest("config"))
