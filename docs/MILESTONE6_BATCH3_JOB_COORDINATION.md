@@ -38,10 +38,10 @@ for a valid authorization receipt.
 
 ## Acceptance criteria
 
-- [ ] Guard verification occurs before job registration.
-- [ ] Successful callbacks persist the complete lifecycle and return their result.
-- [ ] Authorization failure before running prevents callback execution and marks
+- [x] Guard verification occurs before job registration.
+- [x] Successful callbacks persist the complete lifecycle and return their result.
+- [x] Authorization failure before running prevents callback execution and marks
   the registered job failed.
-- [ ] Callback exceptions mark the job failed without persisting exception text.
-- [ ] Duplicate job identities cannot overwrite an existing registry record.
-- [ ] Windows targeted/full tests, Ruff, and Pyright pass.
+- [x] Callback exceptions mark the job failed without persisting exception text.
+- [x] Duplicate job identities cannot overwrite an existing registry record.
+- [x] Windows targeted/full tests, Ruff, and Pyright pass.
