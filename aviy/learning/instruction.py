@@ -533,6 +533,7 @@ def train_supervised_finetuning(
                 "sft": {"training_settings": training_settings},
                 "training_approval": approval_receipt,
             },
+            execution_guard=execution_guard,
         )
         start_epoch = completed
         global_step = restored["step"]
@@ -610,6 +611,7 @@ def train_supervised_finetuning(
                         },
                         "training_approval": approval_receipt,
                     },
+                    execution_guard=execution_guard,
                 )
     finally:
         model.train(original_training_mode)
