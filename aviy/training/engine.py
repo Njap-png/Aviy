@@ -187,7 +187,7 @@ def load_checkpoint(
     )
     checkpoint_metadata = payload.get("metadata")
     if not isinstance(checkpoint_metadata, dict):
-        raise ValueError("Checkpoint metadata is invalid.")
+        raise TypeError("Checkpoint metadata must be a dictionary.")
     governed_binding = checkpoint_metadata.get("aviy_execution")
     if execution_guard is None:
         if governed_binding is not None:
