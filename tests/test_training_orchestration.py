@@ -210,6 +210,8 @@ def test_candidate_package_becomes_governed_machine_authorized_package(
     )["authorization_kind"] == "machine"
 
     reloaded_dataset = load_governed_training_dataset(result.dataset_path.parent)
+    assert reloaded_dataset.records == result.prepared_dataset.records
+    assert reloaded_dataset.audit == result.prepared_dataset.audit
     reloaded_authorization = load_governed_training_authorization(
         result.receipt_path, authority=machine
     )
