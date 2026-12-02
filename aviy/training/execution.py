@@ -74,6 +74,7 @@ class TrainingJobContract:
     stage: TrainingStage
     dataset_fingerprint: str
     training_configuration_fingerprint: str
+    tokenizer_fingerprint: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.job_id, str) or not self.job_id.strip():
@@ -96,6 +97,16 @@ class TrainingJobContract:
                 raise ValueError(f"{field_name} must be a SHA-256 digest") from exc
             if value != value.lower():
                 raise ValueError(f"{field_name} must use lowercase hexadecimal")
+        if self.tokenizer_fingerprint is not None:
+            value = self.tokenizer_fingerprint
+            if not isinstance(value, str) or len(value) != 64:
+                raise ValueError("tokenizer_fingerprint must be a SHA-256 digest")
+            try:
+                bytes.fromhex(value)
+            except ValueError as exc:
+                raise ValueError("tokenizer_fingerprint must be a SHA-256 digest") from exc
+            if value != value.lower():
+                raise ValueError("tokenizer_fingerprint must use lowercase hexadecimal")
 
     @property
     def fingerprint(self) -> str:
@@ -124,6 +135,8 @@ class TrainingExecutionGuard:
             != contract.training_configuration_fingerprint
         ):
             raise PermissionError("Authorization configuration scope does not match the job")
+        if expected_scope.tokenizer_fingerprint != contract.tokenizer_fingerprint:
+            raise PermissionError("Authorization tokenizer scope does not match the job")
         if fingerprint_prepared_dataset(dataset) != contract.dataset_fingerprint:
             raise PermissionError("Prepared dataset fingerprint does not match the job")
         self.contract = contract
@@ -158,6 +171,7 @@ class TrainingExecutionGuard:
             stage=stage,
             dataset_fingerprint=dataset_fingerprint,
             training_configuration_fingerprint=configuration_fingerprint,
+            tokenizer_fingerprint=tokenizer_fingerprint,
         )
         return cls(
             contract=contract,
@@ -185,6 +199,7 @@ class TrainingJobRecord:
     stage: str
     dataset_fingerprint: str
     training_configuration_fingerprint: str
+    tokenizer_fingerprint: str | None
     contract_fingerprint: str
     state: TrainingJobState
     created_at: str
@@ -222,6 +237,7 @@ class TrainingJobRegistry:
                     stage TEXT NOT NULL,
                     dataset_fingerprint TEXT NOT NULL,
                     training_configuration_fingerprint TEXT NOT NULL,
+                    tokenizer_fingerprint TEXT,
                     contract_fingerprint TEXT NOT NULL,
                     state TEXT NOT NULL,
                     created_at TEXT NOT NULL,
@@ -240,15 +256,16 @@ class TrainingJobRegistry:
                     """
                     INSERT INTO training_jobs (
                         job_id, stage, dataset_fingerprint,
-                        training_configuration_fingerprint, contract_fingerprint,
-                        state, created_at, updated_at, failure_reason
-                    ) VALUES (?, ?, ?, ?, ?, 'authorized_not_started', ?, ?, NULL)
+                        training_configuration_fingerprint, tokenizer_fingerprint,
+                        contract_fingerprint, state, created_at, updated_at, failure_reason
+                    ) VALUES (?, ?, ?, ?, ?, ?, 'authorized_not_started', ?, ?, NULL)
                     """,
                     (
                         contract.job_id,
                         contract.stage,
                         contract.dataset_fingerprint,
                         contract.training_configuration_fingerprint,
+                        contract.tokenizer_fingerprint,
                         contract.fingerprint,
                         now,
                         now,
@@ -318,6 +335,7 @@ class TrainingJobRegistry:
             stage=row["stage"],
             dataset_fingerprint=row["dataset_fingerprint"],
             training_configuration_fingerprint=row["training_configuration_fingerprint"],
+            tokenizer_fingerprint=row["tokenizer_fingerprint"],
             contract_fingerprint=row["contract_fingerprint"],
             state=row["state"],
             created_at=row["created_at"],
