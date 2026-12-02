@@ -860,23 +860,37 @@ class TrainingJobCoordinator:
             # registry finalization itself is unavailable or races.
             with suppress(Exception):
                 record = self.registry.get(contract.job_id)
-                if (
-                    record is not None
-                    and "failed" in _ALLOWED_TRANSITIONS.get(record.state, frozenset())
-                ):
-                    reason = (
-                        f"{type(exc).__name__}: governed execution interrupted"
-                        if not isinstance(exc, Exception)
-                        else f"{type(exc).__name__}: governed execution failed"
+                if record is not None:
+                    recoverable_interrupt = (
+                        not isinstance(exc, Exception)
+                        and record.checkpoint_digest is not None
+                        and record.checkpoint_step is not None
+                        and record.checkpoint_contract_fingerprint == contract.fingerprint
+                        and "paused" in _ALLOWED_TRANSITIONS.get(record.state, frozenset())
                     )
-                    self.registry.transition(
-                        contract.job_id,
-                        expected_state=record.state,
-                        new_state="failed",
-                        # Never persist exception messages, which may contain
-                        # paths, credentials, or other sensitive values.
-                        failure_reason=reason,
+                    target_state: TrainingJobState = (
+                        "paused"
+                        if recoverable_interrupt
+                        else "failed"
                     )
+                    if target_state in _ALLOWED_TRANSITIONS.get(record.state, frozenset()):
+                        reason = (
+                            None
+                            if recoverable_interrupt
+                            else (
+                                f"{type(exc).__name__}: governed execution interrupted"
+                                if not isinstance(exc, Exception)
+                                else f"{type(exc).__name__}: governed execution failed"
+                            )
+                        )
+                        self.registry.transition(
+                            contract.job_id,
+                            expected_state=record.state,
+                            new_state=target_state,
+                            # Never persist exception messages, which may contain
+                            # paths, credentials, or other sensitive values.
+                            failure_reason=reason,
+                        )
             raise
 
 
@@ -933,19 +947,33 @@ class TrainingJobCoordinator:
         except BaseException as exc:
             with suppress(Exception):
                 current = self.registry.get(contract.job_id)
-                if (
-                    current is not None
-                    and "failed" in _ALLOWED_TRANSITIONS.get(current.state, frozenset())
-                ):
-                    reason = (
-                        f"{type(exc).__name__}: governed resume interrupted"
-                        if not isinstance(exc, Exception)
-                        else f"{type(exc).__name__}: governed resume failed"
+                if current is not None:
+                    recoverable_interrupt = (
+                        not isinstance(exc, Exception)
+                        and current.checkpoint_digest is not None
+                        and current.checkpoint_step is not None
+                        and current.checkpoint_contract_fingerprint == contract.fingerprint
+                        and "paused" in _ALLOWED_TRANSITIONS.get(current.state, frozenset())
                     )
-                    self.registry.transition(
-                        contract.job_id,
-                        expected_state=current.state,
-                        new_state="failed",
-                        failure_reason=reason,
+                    target_state: TrainingJobState = (
+                        "paused"
+                        if recoverable_interrupt
+                        else "failed"
                     )
+                    if target_state in _ALLOWED_TRANSITIONS.get(current.state, frozenset()):
+                        reason = (
+                            None
+                            if recoverable_interrupt
+                            else (
+                                f"{type(exc).__name__}: governed resume interrupted"
+                                if not isinstance(exc, Exception)
+                                else f"{type(exc).__name__}: governed resume failed"
+                            )
+                        )
+                        self.registry.transition(
+                            contract.job_id,
+                            expected_state=current.state,
+                            new_state=target_state,
+                            failure_reason=reason,
+                        )
             raise
