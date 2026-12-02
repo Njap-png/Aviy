@@ -144,11 +144,11 @@ def screen_candidate(
 
     if not record_id.strip():
         reasons.append("missing_record_id")
+    if source_id not in policy.allowed_source_ids:
+        reasons.append("source_not_in_administrator_allowlist")
     if source is None or not isinstance(source, dict):
         reasons.append("source_not_registered")
     else:
-        if source_id not in policy.allowed_source_ids:
-            reasons.append("source_not_in_administrator_allowlist")
         if source.get("source_id") != source_id:
             reasons.append("source_identity_mismatch")
         if source.get("approval_status") != "approved":
