@@ -140,9 +140,9 @@ def pretrain(
     from aviy.tokenizer.bpe import ByteBPETokenizer
     from aviy.training.authorization import TrainingApprovalHandle
     from aviy.training.engine import write_training_report
+    from aviy.training.execution import TrainingJobRegistry
     from aviy.training.initialization import load_random_initialization
     from aviy.training.pretraining import pretrain_base_model
-    from aviy.training.execution import TrainingJobRegistry
 
     try:
         records = read_jsonl(dataset)
