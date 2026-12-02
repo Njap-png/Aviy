@@ -135,6 +135,7 @@ def _record_from_mapping(item: dict[str, object]) -> DatasetRecord:
     approved = item["approved_for_training"]
     source_uri = item.get("source_uri", "")
     record_id = item.get("record_id", "")
+    split = item.get("split", "")
 
     dataset_revision = item.get("dataset_revision", "")
     license_uri = item.get("license_uri", "")
@@ -162,6 +163,7 @@ def _record_from_mapping(item: dict[str, object]) -> DatasetRecord:
 
     source_uri = require_string(source_uri, "source_uri")
     record_id = require_string(record_id, "record_id")
+    split = require_string(split, "split")
     dataset_revision = require_string(dataset_revision, "dataset_revision")
     license_uri = require_string(license_uri, "license_uri")
     language = require_string(language, "language")
@@ -187,6 +189,7 @@ def _record_from_mapping(item: dict[str, object]) -> DatasetRecord:
         approved_for_training=approved,
         source_uri=source_uri,
         record_id=record_id,
+        split=split,
         dataset_revision=dataset_revision,
         license_uri=license_uri,
         language=language,

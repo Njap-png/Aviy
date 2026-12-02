@@ -1,6 +1,7 @@
 # Autonomous data workflow runbook
 
 This runbook covers controlled source intake and machine policy authorization.
+For the complete candidate-to-authorized-package handoff, see [Milestone 5 governed orchestration](MILESTONE5_GOVERNED_ORCHESTRATION.md).
 It does not approve a source just because it is public or downloadable. The
 autonomous workflow quarantines missing, conflicting, changed, or unverified
 evidence. Do not use it to train from an unresolved source.
