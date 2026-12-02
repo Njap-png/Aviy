@@ -234,6 +234,7 @@ class TrainingJobRecord:
     created_at: str
     updated_at: str
     failure_reason: str | None = None
+    checkpoint_path: str | None = None
     checkpoint_digest: str | None = None
     checkpoint_step: int | None = None
     checkpoint_contract_fingerprint: str | None = None
@@ -305,6 +306,7 @@ class TrainingJobRegistry:
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL,
                     failure_reason TEXT,
+                    checkpoint_path TEXT,
                     checkpoint_digest TEXT,
                     checkpoint_step INTEGER,
                     checkpoint_contract_fingerprint TEXT
@@ -316,6 +318,7 @@ class TrainingJobRegistry:
                 for row in connection.execute("PRAGMA table_info(training_jobs)")
             }
             for name, declaration in (
+                ("checkpoint_path", "TEXT"),
                 ("checkpoint_digest", "TEXT"),
                 ("checkpoint_step", "INTEGER"),
                 ("checkpoint_contract_fingerprint", "TEXT"),
@@ -499,7 +502,8 @@ class TrainingJobRegistry:
         assessments: list[TrainingJobRecoveryAssessment] = []
         for row in rows:
             checkpoint_registered = (
-                row["checkpoint_digest"] is not None
+                row["checkpoint_path"] is not None
+                and row["checkpoint_digest"] is not None
                 and row["checkpoint_step"] is not None
                 and row["checkpoint_contract_fingerprint"]
                 == row["contract_fingerprint"]
@@ -603,6 +607,7 @@ class TrainingJobRegistry:
                       AND contract_fingerprint = ?
                     """,
                     (
+                        str(Path(checkpoint_path).expanduser().absolute()),
                         checkpoint_digest,
                         step,
                         contract.fingerprint,
@@ -648,12 +653,16 @@ class TrainingJobRegistry:
         if (
             record.contract_fingerprint != contract.fingerprint
             or record.checkpoint_contract_fingerprint != contract.fingerprint
+            or record.checkpoint_path is None
             or record.checkpoint_digest is None
             or record.checkpoint_step is None
         ):
             raise ValueError("Paused job has no matching registered checkpoint")
         if guard.contract.fingerprint != contract.fingerprint:
             raise PermissionError("Resume guard does not match the registered job")
+        supplied_path = str(Path(checkpoint_path).expanduser().absolute())
+        if supplied_path != record.checkpoint_path:
+            raise PermissionError("Resume checkpoint path does not match the registered artifact")
         payload = load_verified_checkpoint(
             checkpoint_path,
             map_location="cpu",
@@ -788,6 +797,7 @@ class TrainingJobRegistry:
             created_at=row["created_at"],
             updated_at=row["updated_at"],
             failure_reason=row["failure_reason"],
+            checkpoint_path=row["checkpoint_path"],
             checkpoint_digest=row["checkpoint_digest"],
             checkpoint_step=row["checkpoint_step"],
             checkpoint_contract_fingerprint=row["checkpoint_contract_fingerprint"],
