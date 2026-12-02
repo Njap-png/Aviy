@@ -26,6 +26,12 @@ from aviy.training.engine import (
     write_training_report,
 )
 from aviy.training.experiments import ExperimentTracker
+from aviy.training.execution import (
+    TrainingExecutionGuard,
+    TrainingJobContract,
+    TrainingJobRecord,
+    TrainingJobRegistry,
+)
 from aviy.training.losses import causal_language_model_loss, l2_regularization
 from aviy.training.optimizers import build_optimizer, clip_gradients
 from aviy.training.pretraining import pretrain_base_model
@@ -39,6 +45,10 @@ __all__ = [
     "TrainingApprovalAuthority",
     "TrainingApprovalHandle",
     "TrainingApprovalScope",
+    "TrainingExecutionGuard",
+    "TrainingJobContract",
+    "TrainingJobRecord",
+    "TrainingJobRegistry",
     "atomic_save_checkpoint",
     "build_optimizer",
     "causal_language_model_loss",
