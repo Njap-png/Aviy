@@ -13,15 +13,17 @@ import os
 import shutil
 import tempfile
 import uuid
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import Any, Mapping
 
 from aviy.data.pipeline import (
+    DatasetAudit,
     DatasetRecord,
     PreparedDataset,
     normalize_text,
     prepare_dataset,
+    read_jsonl,
     write_jsonl,
 )
 from aviy.training.autonomous import (
@@ -305,6 +307,64 @@ def _to_dataset_records(
     return records
 
 
+def load_governed_training_dataset(package_root: str | Path) -> PreparedDataset:
+    """Reload the persisted dataset and recheck its receipt-bound fingerprint."""
+    root = Path(package_root).expanduser().resolve(strict=True)
+    if not root.is_dir():
+        raise PermissionError("Governed training package must be a directory.")
+    receipt = _read_json(root / "authorization_receipt.json", "Authorization receipt")
+    if (
+        receipt.get("schema") != "aviy-governed-training-package-v1"
+        or receipt.get("status") != "AUTHORIZED_NOT_STARTED"
+        or receipt.get("training_started") is not False
+        or receipt.get("human_approval_granted") is not False
+    ):
+        raise PermissionError("Governed training package receipt is invalid.")
+    records = read_jsonl(root / "prepared_dataset.jsonl")
+    audit_payload = _read_json(root / "dataset_audit.json", "Dataset audit")
+    audit_fields = {item.name for item in fields(DatasetAudit)}
+    if not audit_fields.issubset(audit_payload):
+        raise PermissionError("Persisted dataset audit is incomplete.")
+    audit = DatasetAudit(**{name: audit_payload[name] for name in audit_fields})
+    prepared = PreparedDataset(records=tuple(records), audit=audit)
+    if (
+        not audit.passed
+        or fingerprint_prepared_dataset(prepared) != receipt.get("dataset_fingerprint")
+    ):
+        raise PermissionError("Persisted dataset does not match its authorization receipt.")
+    return prepared
+
+
+def load_governed_training_authorization(
+    receipt_path: str | Path,
+    *,
+    authority: AutonomousTrainingAuthority,
+) -> MachineTrainingAuthorization:
+    """Rehydrate a signed machine handle from its receipt and protected ledger."""
+    receipt = _read_json(
+        Path(receipt_path).expanduser().resolve(strict=True),
+        "Authorization receipt",
+    )
+    if (
+        receipt.get("schema") != "aviy-governed-training-package-v1"
+        or receipt.get("status") != "AUTHORIZED_NOT_STARTED"
+        or receipt.get("authorization_kind") != "machine"
+        or receipt.get("training_started") is not False
+        or receipt.get("human_approval_granted") is not False
+    ):
+        raise PermissionError("Receipt does not describe a pending machine authorization.")
+    authorization = MachineTrainingAuthorization(
+        authority=authority,
+        authorization_id=str(receipt.get("machine_authorization_id", "")),
+        policy_id=str(receipt.get("policy_id", "")),
+        policy_digest=str(receipt.get("policy_digest", "")),
+        decision_digest=str(receipt.get("decision_digest", "")),
+        manifest_digest=str(receipt.get("manifest_digest", "")),
+    )
+    authority._load_authorization(authorization)
+    return authorization
+
+
 def prepare_governed_training_package(
     candidate_package: str | Path,
     *,
@@ -414,6 +474,8 @@ def prepare_governed_training_package(
             "candidate_report_sha256": report_digest,
             "dataset_fingerprint": fingerprint_prepared_dataset(prepared),
             "machine_authorization_id": authorization.authorization_id,
+            "decision_digest": authorization.decision_digest,
+            "manifest_digest": authorization.manifest_digest,
             "authorization_kind": "machine",
             "human_approval_granted": False,
             "training_started": False,
