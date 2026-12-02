@@ -71,12 +71,18 @@ training permission.
 
 ## 4. Run configured discovery and evidence collection
 
-Applications provide bounded source discoverers with a `discover()` method.
-Each returns candidate objects containing `source`, `url`, and `metadata`.
+Applications provide source discoverers with a `discover()` method.
+The engine accepts at most 16 discoverers, at most 500 candidates from any one
+discoverer, and at most 1,000 candidates in one run. A discoverer must return
+a concrete tuple or list; generators and unbounded iterables are rejected.
+Exceeding any limit aborts the run before processing candidates from that
+batch. Each candidate contains `source`, `url`, and `metadata`.
+
 The deployment also provides an evidence collector that returns evidence
 artifacts signed by the trusted evidence service. The engine checks the
-administrator policy before downloading, then uses the existing URL intake and
-candidate-preparation services:
+administrator policy and the complete policy-relevant source metadata against
+exactly one approved source-registry entry before downloading, then uses the
+existing URL intake and candidate-preparation services:
 
 ```python
 results = autonomous_authority.discover_and_prepare(
