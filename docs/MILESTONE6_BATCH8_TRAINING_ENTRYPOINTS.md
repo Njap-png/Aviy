@@ -9,7 +9,7 @@ This batch does not launch training, approve any data, change source eligibility
 ## Implemented scope
 
 - Tokenizer training can optionally execute through `TrainingJobCoordinator` and a durable `TrainingJobRegistry`.
-- Base pretraining can execute through the coordinator and registry. The pretraining CLI supplies the registry at `AVIY_TRAINING_JOB_DB`, defaulting to `data/aviy_training_jobs.sqlite3`.
+- Base pretraining can execute through the coordinator and registry. Registry-backed pretraining and SFT require a checkpoint path so a registered job always has a recovery artifact. The pretraining CLI supplies the registry at `AVIY_TRAINING_JOB_DB`, defaulting to `data/aviy_training_jobs.sqlite3`.
 - SFT accepts an optional registry and uses the same coordinator lifecycle.
 - Checkpoint creation in base pretraining and SFT moves the registered job through `running -> checkpointing -> running`, authenticates and registers the checkpoint digest/step/contract, and appends the operational event atomically with registry metadata.
 - Base pretraining supports periodic checkpointing through `checkpoint_interval`; the CLI default is 50 optimizer steps. The final step is checkpointed even when it is not an interval boundary.
