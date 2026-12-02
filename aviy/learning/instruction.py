@@ -523,6 +523,7 @@ def train_supervised_finetuning(
             raise ValueError("Checkpoint response-token count is invalid")
         response_tokens_seen = saved_response_tokens
 
+        execution_guard.verify()
         restored = load_checkpoint(
             resume_from_checkpoint,
             model=model,
