@@ -417,21 +417,29 @@ def test_checkpoint_registration_failure_fails_job_without_accepting_checkpoint(
     )
     checkpoint = tmp_path / "unregistered-checkpoint.pt"
 
-    def fail_registration(*args, **kwargs):
-        raise OSError("simulated registry failure")
+    original_record_checkpoint = registry.record_checkpoint
+    registration_calls = 0
 
-    monkeypatch.setattr(registry, "record_checkpoint", fail_registration)
+    def fail_second_registration(*args, **kwargs):
+        nonlocal registration_calls
+        registration_calls += 1
+        if registration_calls == 2:
+            raise OSError("simulated registry failure")
+        return original_record_checkpoint(*args, **kwargs)
+
+    monkeypatch.setattr(registry, "record_checkpoint", fail_second_registration)
     with pytest.raises(OSError, match="simulated registry failure"):
         execution.TrainingJobCoordinator(registry).execute(
             guard,
             lambda: train_steps(
                 model,
                 [batch],
-                steps=1,
+                steps=2,
                 learning_rate=0.001,
                 device_name="cpu",
                 precision="fp32",
                 checkpoint_path=checkpoint,
+                checkpoint_interval=1,
                 execution_guard=guard,
                 job_registry=registry,
             ),
@@ -440,9 +448,12 @@ def test_checkpoint_registration_failure_fails_job_without_accepting_checkpoint(
     record = registry.get(contract.job_id)
     assert record is not None
     assert record.state == "failed"
-    assert record.checkpoint_digest is None
+    assert record.checkpoint_path is not None
+    assert Path(record.checkpoint_path).exists()
+    assert record.checkpoint_digest is not None
+    assert record.checkpoint_step == 1
     assert record.failure_reason == "OSError: governed execution failed"
-    assert list(tmp_path.glob("unregistered-checkpoint.step-*.pt"))
+    assert len(list(tmp_path.glob("unregistered-checkpoint.step-*.pt"))) == 2
 
 
 
