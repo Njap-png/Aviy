@@ -552,10 +552,12 @@ def train_steps(
         losses.append(float(loss.detach().cpu()))
 
         current_step = start_step + offset + 1
+        interval_reached = (
+            checkpoint_interval is not None
+            and (offset + 1) % checkpoint_interval == 0
+        )
         should_checkpoint = checkpoint_path is not None and (
-            checkpoint_interval is None
-            or (offset + 1) % checkpoint_interval == 0
-            or offset == steps - 1
+            interval_reached or offset == steps - 1
         )
         if should_checkpoint and checkpoint_path is not None:
             if execution_guard is not None:
