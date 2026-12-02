@@ -255,3 +255,24 @@ def test_job_coordinator_fails_closed_before_running_when_authorization_revoked(
     record = registry.get(contract.job_id)
     assert record is not None
     assert record.state == "failed"
+
+
+
+def test_job_coordinator_does_not_register_without_initial_authorization(
+    tmp_path,
+) -> None:
+    registry = execution.TrainingJobRegistry(tmp_path / "unapproved-job.sqlite3")
+    coordinator = execution.TrainingJobCoordinator(registry)
+    contract = execution.TrainingJobContract(
+        "unapproved-job",
+        "supervised_finetuning",
+        _digest("data"),
+        _digest("config"),
+    )
+    guard, calls = _coordinator_guard(contract, fail_on=1)
+
+    with pytest.raises(PermissionError, match="authorization revoked"):
+        coordinator.execute(guard, lambda: pytest.fail("operation must not run"))
+
+    assert calls["verify"] == 1
+    assert registry.get(contract.job_id) is None
