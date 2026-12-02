@@ -49,6 +49,28 @@ receipt = autonomous_authority.validate_machine_dataset(dataset, authorization)
 
 The receipt returned by the runtime is a machine authorization receipt. It is not a human approval and must never be represented as one. The package status is AUTHORIZED_NOT_STARTED; the receipt explicitly records human_approval_granted=false and training_started=false.
 
+For a single-call discovery-to-authorization run, use
+`discover_prepare_and_authorize`. It calls the configured discoverers, evidence
+collector, URL intake, candidate preparation, dataset preparation, and machine
+authorization in sequence. Every successful result remains
+`authorized_not_started`; it does not invoke a tokenizer or model trainer.
+
+```python
+from aviy.training.orchestration import discover_prepare_and_authorize
+
+results = discover_prepare_and_authorize(
+    configured_discoverers,
+    authority=autonomous_authority,
+    evidence_collector=evidence_collector,
+    stage="supervised_finetuning",
+    ingestion_root="data/ingestion",
+    candidate_root="data/candidate_reviews",
+    output_root="data/prepared_training",
+    tokenizer_fingerprint=approved_tokenizer_fingerprint,
+    training_configuration=trusted_training_configuration,
+)
+```
+
 ## Hard boundaries
 
 - base_pretraining is rejected by this machine orchestration function. It continues to require the separate Milestone 3 human legal-review approval path and verified public-domain evidence for the relevant jurisdiction and underlying content.
