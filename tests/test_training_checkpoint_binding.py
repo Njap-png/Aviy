@@ -9,7 +9,7 @@ import torch
 from torch import nn
 
 from aviy.training import execution
-from aviy.training.engine import load_checkpoint, save_checkpoint
+from aviy.training.engine import load_checkpoint, save_checkpoint, train_steps
 
 
 def _digest(value: str) -> str:
@@ -228,18 +228,26 @@ def test_registry_requires_authenticated_checkpoint_for_paused_job_resume(
             guard=_guard(changed_contract),
         )
 
+    copied_checkpoint = tmp_path / "copied-recovery.pt"
+    copied_checkpoint.write_bytes(checkpoint.read_bytes())
+    with pytest.raises(PermissionError, match="path does not match"):
+        registry.verify_resume_checkpoint(
+            contract, checkpoint_path=copied_checkpoint, guard=guard
+        )
+
     revoked_guard = _guard(contract, revoked=True)
     with pytest.raises(PermissionError, match="authorization revoked"):
         registry.verify_resume_checkpoint(
             contract, checkpoint_path=checkpoint, guard=revoked_guard
         )
 
-    tampered = tmp_path / "tampered.pt"
-    tampered.write_bytes(checkpoint.read_bytes() + b"tamper")
+    original_checkpoint_bytes = checkpoint.read_bytes()
+    checkpoint.write_bytes(original_checkpoint_bytes + b"tamper")
     with pytest.raises(PermissionError, match="authentication failed"):
         registry.verify_resume_checkpoint(
-            contract, checkpoint_path=tampered, guard=guard
+            contract, checkpoint_path=checkpoint, guard=guard
         )
+    checkpoint.write_bytes(original_checkpoint_bytes)
 
     payload = registry.verify_resume_checkpoint(
         contract, checkpoint_path=checkpoint, guard=guard
@@ -274,3 +282,226 @@ def test_registry_requires_authenticated_checkpoint_for_paused_job_resume(
             execution_guard=guard,
             expected_checkpoint_digest=_digest("wrong-checkpoint"),
         )
+
+
+
+def test_coordinator_resumes_only_registered_paused_checkpoint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AVIY_CHECKPOINT_SIGNING_KEY", "34" * 32)
+    registry = execution.TrainingJobRegistry(tmp_path / "resume-coordinator.sqlite3")
+    contract = _contract("coordinated-resume-job")
+    guard = _guard(contract)
+    registry.register(contract)
+    registry.transition(
+        contract.job_id,
+        expected_state="authorized_not_started",
+        new_state="validating",
+    )
+    registry.transition(
+        contract.job_id, expected_state="validating", new_state="queued"
+    )
+    registry.transition(
+        contract.job_id, expected_state="queued", new_state="running"
+    )
+    registry.transition(
+        contract.job_id, expected_state="running", new_state="checkpointing"
+    )
+
+    source, source_optimizer = _model_and_optimizer()
+    with torch.no_grad():
+        source.weight.fill_(0.5)
+        source.bias.fill_(0.125)
+    checkpoint = tmp_path / "coordinated-resume.pt"
+    save_checkpoint(
+        checkpoint,
+        model=source,
+        optimizer=source_optimizer,
+        step=13,
+        seed=19,
+        execution_guard=guard,
+    )
+    recorded = registry.record_checkpoint(
+        contract, checkpoint_path=checkpoint, guard=guard
+    )
+    registry.transition(
+        contract.job_id, expected_state="checkpointing", new_state="paused"
+    )
+
+    target, target_optimizer = _model_and_optimizer()
+
+    def restore(expected_digest: str) -> int:
+        payload = load_checkpoint(
+            checkpoint,
+            model=target,
+            optimizer=target_optimizer,
+            execution_guard=guard,
+            expected_checkpoint_digest=expected_digest,
+        )
+        return int(payload["step"])
+
+    result = execution.TrainingJobCoordinator(registry).execute_resume(
+        guard,
+        checkpoint_path=checkpoint,
+        operation=restore,
+    )
+    assert result == 13
+    completed = registry.get(contract.job_id)
+    assert completed is not None
+    assert completed.state == "completed"
+    assert completed.checkpoint_digest == recorded.checkpoint_digest
+    assert torch.equal(target.weight, source.weight)
+    assert torch.equal(target.bias, source.bias)
+    events = registry.list_events(contract.job_id)
+    assert any(event.event_type == "resume_reserved" for event in events)
+    assert events[-1].to_state == "completed"
+
+
+def test_coordinator_and_training_engine_record_checkpoint_lifecycle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AVIY_CHECKPOINT_SIGNING_KEY", "56" * 32)
+    registry = execution.TrainingJobRegistry(tmp_path / "engine-registry.sqlite3")
+    contract = _contract("engine-registry-job")
+    guard = _guard(contract)
+    model = nn.Sequential(nn.Embedding(8, 4), nn.Linear(4, 8))
+    batch = (
+        torch.tensor([[1, 2]], dtype=torch.long),
+        torch.tensor([[2, 3]], dtype=torch.long),
+    )
+    checkpoint = tmp_path / "engine-registry.pt"
+
+    report = execution.TrainingJobCoordinator(registry).execute(
+        guard,
+        lambda: train_steps(
+            model,
+            [batch],
+            steps=3,
+            learning_rate=0.001,
+            device_name="cpu",
+            precision="fp32",
+            checkpoint_path=checkpoint,
+            checkpoint_interval=1,
+            execution_guard=guard,
+            job_registry=registry,
+        ),
+    )
+
+    record = registry.get(contract.job_id)
+    assert report["global_step"] == 3
+    assert record is not None
+    assert record.state == "completed"
+    assert record.checkpoint_digest is not None
+    assert record.checkpoint_step == 3
+    assert record.checkpoint_path is not None
+    assert Path(record.checkpoint_path).exists()
+    assert Path(record.checkpoint_path) != checkpoint
+    assert record.checkpoint_contract_fingerprint == contract.fingerprint
+    events = registry.list_events(contract.job_id)
+    assert any(event.to_state == "checkpointing" for event in events)
+    assert sum(event.event_type == "checkpoint_recorded" for event in events) == 3
+
+
+
+def test_checkpoint_registration_failure_fails_job_without_accepting_checkpoint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AVIY_CHECKPOINT_SIGNING_KEY", "78" * 32)
+    registry = execution.TrainingJobRegistry(tmp_path / "failed-checkpoint.sqlite3")
+    contract = _contract("failed-checkpoint-job")
+    guard = _guard(contract)
+    model = nn.Sequential(nn.Embedding(8, 4), nn.Linear(4, 8))
+    batch = (
+        torch.tensor([[1, 2]], dtype=torch.long),
+        torch.tensor([[2, 3]], dtype=torch.long),
+    )
+    checkpoint = tmp_path / "unregistered-checkpoint.pt"
+
+    original_record_checkpoint = registry.record_checkpoint
+    registration_calls = 0
+
+    def fail_second_registration(*args, **kwargs):
+        nonlocal registration_calls
+        registration_calls += 1
+        if registration_calls == 2:
+            raise OSError("simulated registry failure")
+        return original_record_checkpoint(*args, **kwargs)
+
+    monkeypatch.setattr(registry, "record_checkpoint", fail_second_registration)
+    with pytest.raises(OSError, match="simulated registry failure"):
+        execution.TrainingJobCoordinator(registry).execute(
+            guard,
+            lambda: train_steps(
+                model,
+                [batch],
+                steps=2,
+                learning_rate=0.001,
+                device_name="cpu",
+                precision="fp32",
+                checkpoint_path=checkpoint,
+                checkpoint_interval=1,
+                execution_guard=guard,
+                job_registry=registry,
+            ),
+        )
+
+    record = registry.get(contract.job_id)
+    assert record is not None
+    assert record.state == "failed"
+    assert record.checkpoint_path is not None
+    assert Path(record.checkpoint_path).exists()
+    assert record.checkpoint_digest is not None
+    assert record.checkpoint_step == 1
+    assert record.failure_reason == "OSError: governed execution failed"
+    assert len(list(tmp_path.glob("unregistered-checkpoint.step-*.pt"))) == 2
+
+
+
+def test_caught_interrupt_pauses_only_when_registered_checkpoint_exists(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AVIY_CHECKPOINT_SIGNING_KEY", "90" * 32)
+    registry = execution.TrainingJobRegistry(tmp_path / "interrupt-checkpoint.sqlite3")
+    contract = _contract("interrupt-with-checkpoint")
+    guard = _guard(contract)
+    model, optimizer = _model_and_optimizer()
+    checkpoint = tmp_path / "interrupt-checkpoint.pt"
+
+    def interrupt_after_checkpoint() -> None:
+        registry.transition(
+            contract.job_id,
+            expected_state="running",
+            new_state="checkpointing",
+        )
+        save_checkpoint(
+            checkpoint,
+            model=model,
+            optimizer=optimizer,
+            step=5,
+            seed=42,
+            execution_guard=guard,
+        )
+        registry.record_checkpoint(
+            contract,
+            checkpoint_path=checkpoint,
+            guard=guard,
+        )
+        registry.transition(
+            contract.job_id,
+            expected_state="checkpointing",
+            new_state="running",
+        )
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        execution.TrainingJobCoordinator(registry).execute(
+            guard,
+            interrupt_after_checkpoint,
+        )
+
+    record = registry.get(contract.job_id)
+    assert record is not None
+    assert record.state == "paused"
+    assert record.checkpoint_step == 5
+    assert record.checkpoint_digest is not None
+    assert record.failure_reason is None

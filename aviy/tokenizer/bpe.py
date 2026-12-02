@@ -8,9 +8,12 @@ import unicodedata
 from collections import Counter
 from collections.abc import Iterable
 from pathlib import Path
-from typing import TypedDict
+from typing import TYPE_CHECKING, TypedDict
 
 from aviy.data.pipeline import PreparedDataset
+
+if TYPE_CHECKING:
+    from aviy.training.execution import TrainingJobRegistry
 
 
 class TokenizerMetrics(TypedDict):
@@ -282,6 +285,7 @@ class ByteBPETokenizer:
         vocabulary_size: int = 16384,
         minimum_pair_frequency: int = 2,
         authorization: object | None = None,
+        job_registry: TrainingJobRegistry | None = None,
     ) -> ByteBPETokenizer:
         """Train only with a signed approval for this dataset and tokenizer config."""
         from aviy.training.authorization import (
@@ -292,7 +296,11 @@ class ByteBPETokenizer:
             training_configuration_fingerprint,
             validate_training_dataset,
         )
-        from aviy.training.execution import TrainingExecutionGuard, TrainingJobContract
+        from aviy.training.execution import (
+            TrainingExecutionGuard,
+            TrainingJobContract,
+            TrainingJobCoordinator,
+        )
 
         machine_authorized = is_training_authorization_handle(authorization) and not hasattr(
             authorization, "approval_id"
@@ -349,14 +357,21 @@ class ByteBPETokenizer:
             authorization=authorization,
             expected_scope=expected_scope,
         )
-        execution_guard.verify()
-        tokenizer = cls.train(
-            training_texts,
-            vocabulary_size=vocabulary_size,
-            minimum_pair_frequency=minimum_pair_frequency,
+        def build_tokenizer() -> ByteBPETokenizer:
+            execution_guard.verify()
+            tokenizer = cls.train(
+                training_texts,
+                vocabulary_size=vocabulary_size,
+                minimum_pair_frequency=minimum_pair_frequency,
+            )
+            execution_guard.verify()
+            return tokenizer
+
+        if job_registry is None:
+            return build_tokenizer()
+        return TrainingJobCoordinator(job_registry).execute(
+            execution_guard, build_tokenizer
         )
-        execution_guard.verify()
-        return tokenizer
 
     def encode(self, text: str) -> list[int]:
         """Encode text using a priority queue while preserving BPE merge order."""

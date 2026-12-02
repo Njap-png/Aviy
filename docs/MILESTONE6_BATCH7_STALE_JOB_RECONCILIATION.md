@@ -14,7 +14,7 @@ The caller supplies a timezone-aware cutoff. The registry returns non-terminal j
 
 Each immutable `TrainingJobRecoveryAssessment` includes the job ID, current state, last update, supplied cutoff, latest operational event when available, whether checkpoint identity metadata is registered, and a recovery status:
 
-- `paused_checkpoint_requires_verification`: the paused job has registered checkpoint digest, step, and matching contract fingerprint. This is only a readiness hint; the existing Batch 4 resume API must still authenticate the checkpoint bytes, verify exact contract identity and progress, and revalidate live authorization before restoration.
+- `paused_checkpoint_requires_verification`: the paused job has a registered immutable checkpoint path, digest, step, and matching contract fingerprint. This is only a readiness hint; the existing Batch 4 resume API must still authenticate the checkpoint bytes, verify exact contract identity and progress, and revalidate live authorization before restoration.
 - `paused_checkpoint_missing`: the paused job lacks a complete registered checkpoint identity and cannot use the existing checkpoint recovery path.
 - `operator_review_required`: every other non-terminal state. No automatic state transition or recovery is attempted.
 

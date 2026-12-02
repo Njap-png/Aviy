@@ -25,6 +25,16 @@ FORMAT = "aviy-checkpoint-v2"
 MAX_METADATA_DEPTH = 24
 
 
+def versioned_checkpoint_path(path: str | Path, step: int) -> Path:
+    """Return an immutable step-specific artifact path beside a checkpoint base path."""
+    if isinstance(step, bool) or not isinstance(step, int) or step < 0:
+        raise ValueError("Checkpoint step must be a non-negative integer")
+    base = Path(path).expanduser()
+    suffix = base.suffix or ".pt"
+    return base.with_name(f"{base.stem}.step-{step:012d}{suffix}")
+
+
+
 def _checkpoint_key() -> bytes:
     """Return the configured 256-bit-or-stronger key; there is no fallback."""
     value = os.environ.get(SIGNING_KEY_ENV)

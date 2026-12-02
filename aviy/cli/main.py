@@ -1,4 +1,5 @@
 import os
+import sqlite3
 from pathlib import Path
 
 import typer
@@ -121,6 +122,7 @@ def pretrain(
     checkpoint: Path = typer.Option(..., "--checkpoint"),  # noqa: B008
     report_path: Path = typer.Option(Path("reports/base_pretraining_report.json"), "--report"),  # noqa: B008
     steps: int = typer.Option(100, "--steps", min=1),
+    checkpoint_interval: int = typer.Option(50, "--checkpoint-interval", min=1),
     batch_size: int = typer.Option(4, "--batch-size", min=1),
     learning_rate: float = typer.Option(1e-4, "--learning-rate", min=0.0),
     device: str = typer.Option("auto", "--device"),
@@ -139,6 +141,7 @@ def pretrain(
     from aviy.tokenizer.bpe import ByteBPETokenizer
     from aviy.training.authorization import TrainingApprovalHandle
     from aviy.training.engine import write_training_report
+    from aviy.training.execution import TrainingJobRegistry
     from aviy.training.initialization import load_random_initialization
     from aviy.training.pretraining import pretrain_base_model
 
@@ -180,11 +183,19 @@ def pretrain(
             load_random_initialization(model, initialization_path)
         tokenizer = ByteBPETokenizer.load(tokenizer_path)
 
+        job_registry = TrainingJobRegistry(
+            Path(
+                os.environ.get(
+                    "AVIY_TRAINING_JOB_DB", "data/aviy_training_jobs.sqlite3"
+                )
+            )
+        )
         result = pretrain_base_model(
             model,
             tokenizer,
             prepared,
             steps=steps,
+            checkpoint_interval=checkpoint_interval,
             batch_size=batch_size,
             learning_rate=learning_rate,
             device_name=device,
@@ -193,10 +204,11 @@ def pretrain(
             checkpoint_path=checkpoint,
             authorization=authorization,
             resume_from_checkpoint=resume_from,
+            job_registry=job_registry,
         )
         write_training_report(result, report_path)
         typer.echo(json.dumps(result, indent=2, ensure_ascii=False))
-    except (ValueError, TypeError, PermissionError, OSError, KeyError, RuntimeError) as exc:
+    except (ValueError, TypeError, PermissionError, OSError, KeyError, RuntimeError, sqlite3.Error) as exc:
         typer.echo(f"Pretraining rejected: {exc}", err=True)
         raise typer.Exit(code=1) from exc
 

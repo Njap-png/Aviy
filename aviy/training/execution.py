@@ -234,6 +234,7 @@ class TrainingJobRecord:
     created_at: str
     updated_at: str
     failure_reason: str | None = None
+    checkpoint_path: str | None = None
     checkpoint_digest: str | None = None
     checkpoint_step: int | None = None
     checkpoint_contract_fingerprint: str | None = None
@@ -305,6 +306,7 @@ class TrainingJobRegistry:
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL,
                     failure_reason TEXT,
+                    checkpoint_path TEXT,
                     checkpoint_digest TEXT,
                     checkpoint_step INTEGER,
                     checkpoint_contract_fingerprint TEXT
@@ -316,6 +318,7 @@ class TrainingJobRegistry:
                 for row in connection.execute("PRAGMA table_info(training_jobs)")
             }
             for name, declaration in (
+                ("checkpoint_path", "TEXT"),
                 ("checkpoint_digest", "TEXT"),
                 ("checkpoint_step", "INTEGER"),
                 ("checkpoint_contract_fingerprint", "TEXT"),
@@ -499,7 +502,8 @@ class TrainingJobRegistry:
         assessments: list[TrainingJobRecoveryAssessment] = []
         for row in rows:
             checkpoint_registered = (
-                row["checkpoint_digest"] is not None
+                row["checkpoint_path"] is not None
+                and row["checkpoint_digest"] is not None
                 and row["checkpoint_step"] is not None
                 and row["checkpoint_contract_fingerprint"]
                 == row["contract_fingerprint"]
@@ -597,12 +601,13 @@ class TrainingJobRegistry:
                 cursor = connection.execute(
                     """
                     UPDATE training_jobs
-                    SET checkpoint_digest = ?, checkpoint_step = ?,
+                    SET checkpoint_path = ?, checkpoint_digest = ?, checkpoint_step = ?,
                         checkpoint_contract_fingerprint = ?, updated_at = ?
                     WHERE job_id = ? AND state = 'checkpointing'
                       AND contract_fingerprint = ?
                     """,
                     (
+                        str(Path(checkpoint_path).expanduser().absolute()),
                         checkpoint_digest,
                         step,
                         contract.fingerprint,
@@ -648,12 +653,16 @@ class TrainingJobRegistry:
         if (
             record.contract_fingerprint != contract.fingerprint
             or record.checkpoint_contract_fingerprint != contract.fingerprint
+            or record.checkpoint_path is None
             or record.checkpoint_digest is None
             or record.checkpoint_step is None
         ):
             raise ValueError("Paused job has no matching registered checkpoint")
         if guard.contract.fingerprint != contract.fingerprint:
             raise PermissionError("Resume guard does not match the registered job")
+        supplied_path = str(Path(checkpoint_path).expanduser().absolute())
+        if supplied_path != record.checkpoint_path:
+            raise PermissionError("Resume checkpoint path does not match the registered artifact")
         payload = load_verified_checkpoint(
             checkpoint_path,
             map_location="cpu",
@@ -706,6 +715,26 @@ class TrainingJobRegistry:
                 connection.rollback()
                 raise
         return payload
+
+    def pause_for_operator(
+        self,
+        job_id: str,
+        *,
+        expected_state: Literal["running", "checkpointing"],
+        confirmed_process_stopped: bool,
+    ) -> TrainingJobRecord:
+        """Pause a job only after an operator explicitly confirms its process stopped.
+
+        The registry does not inspect process liveness. This assertion is an
+        operator responsibility and is protected by an expected-state update.
+        """
+        if confirmed_process_stopped is not True:
+            raise PermissionError("Explicit process-stopped confirmation is required")
+        return self.transition(
+            job_id,
+            expected_state=expected_state,
+            new_state="paused",
+        )
 
     def transition(
         self,
@@ -768,6 +797,7 @@ class TrainingJobRegistry:
             created_at=row["created_at"],
             updated_at=row["updated_at"],
             failure_reason=row["failure_reason"],
+            checkpoint_path=row["checkpoint_path"],
             checkpoint_digest=row["checkpoint_digest"],
             checkpoint_step=row["checkpoint_step"],
             checkpoint_contract_fingerprint=row["checkpoint_contract_fingerprint"],
@@ -840,21 +870,120 @@ class TrainingJobCoordinator:
             # registry finalization itself is unavailable or races.
             with suppress(Exception):
                 record = self.registry.get(contract.job_id)
-                if (
-                    record is not None
-                    and "failed" in _ALLOWED_TRANSITIONS.get(record.state, frozenset())
-                ):
-                    reason = (
-                        f"{type(exc).__name__}: governed execution interrupted"
-                        if not isinstance(exc, Exception)
-                        else f"{type(exc).__name__}: governed execution failed"
+                if record is not None:
+                    recoverable_interrupt = (
+                        not isinstance(exc, Exception)
+                        and record.checkpoint_digest is not None
+                        and record.checkpoint_step is not None
+                        and record.checkpoint_contract_fingerprint == contract.fingerprint
+                        and "paused" in _ALLOWED_TRANSITIONS.get(record.state, frozenset())
                     )
-                    self.registry.transition(
-                        contract.job_id,
-                        expected_state=record.state,
-                        new_state="failed",
-                        # Never persist exception messages, which may contain
-                        # paths, credentials, or other sensitive values.
-                        failure_reason=reason,
+                    target_state: TrainingJobState = (
+                        "paused"
+                        if recoverable_interrupt
+                        else "failed"
                     )
+                    if target_state in _ALLOWED_TRANSITIONS.get(record.state, frozenset()):
+                        reason = (
+                            None
+                            if recoverable_interrupt
+                            else (
+                                f"{type(exc).__name__}: governed execution interrupted"
+                                if not isinstance(exc, Exception)
+                                else f"{type(exc).__name__}: governed execution failed"
+                            )
+                        )
+                        self.registry.transition(
+                            contract.job_id,
+                            expected_state=record.state,
+                            new_state=target_state,
+                            # Never persist exception messages, which may contain
+                            # paths, credentials, or other sensitive values.
+                            failure_reason=reason,
+                        )
+            raise
+
+
+    def execute_resume(
+        self,
+        guard: TrainingExecutionGuard,
+        *,
+        checkpoint_path: str | Path,
+        operation: Callable[[str], _ResultT],
+    ) -> _ResultT:
+        """Resume one explicitly paused job from its registered verified checkpoint.
+
+        Checkpoint authentication, exact contract identity, progress binding, and
+        live authorization are checked before the operation can restore state.
+        The callback receives the registered digest for a second check at load.
+        """
+        contract = guard.contract
+        guard.verify()
+        try:
+            payload = self.registry.verify_resume_checkpoint(
+                contract,
+                checkpoint_path=checkpoint_path,
+                guard=guard,
+            )
+            record = self.registry.get(contract.job_id)
+            if record is None or record.checkpoint_digest is None:
+                raise RuntimeError("Resume reservation lost its checkpoint registration")
+            if payload.get("step") != record.checkpoint_step:
+                raise ValueError("Verified resume checkpoint progress changed")
+            self.registry.transition(
+                contract.job_id,
+                expected_state="validating",
+                new_state="queued",
+            )
+            guard.verify()
+            self.registry.transition(
+                contract.job_id,
+                expected_state="queued",
+                new_state="running",
+            )
+            result = operation(record.checkpoint_digest)
+            self.registry.transition(
+                contract.job_id,
+                expected_state="running",
+                new_state="evaluating",
+            )
+            guard.verify()
+            self.registry.transition(
+                contract.job_id,
+                expected_state="evaluating",
+                new_state="completed",
+            )
+            return result
+        except BaseException as exc:
+            with suppress(Exception):
+                current = self.registry.get(contract.job_id)
+                if current is not None:
+                    recoverable_interrupt = (
+                        not isinstance(exc, Exception)
+                        and current.checkpoint_digest is not None
+                        and current.checkpoint_step is not None
+                        and current.checkpoint_contract_fingerprint == contract.fingerprint
+                        and "paused" in _ALLOWED_TRANSITIONS.get(current.state, frozenset())
+                    )
+                    target_state: TrainingJobState = (
+                        "paused"
+                        if recoverable_interrupt
+                        else "failed"
+                    )
+                    if target_state in _ALLOWED_TRANSITIONS.get(current.state, frozenset()):
+                        reason = (
+                            None
+                            if recoverable_interrupt
+                            else (
+                                f"{type(exc).__name__}: governed resume interrupted"
+                                if not isinstance(exc, Exception)
+                                else f"{type(exc).__name__}: governed resume failed"
+                            )
+                        )
+                        self.registry.transition(
+                            contract.job_id,
+                            expected_state=current.state,
+                            new_state=target_state,
+                            failure_reason=reason,
+                        )
             raise

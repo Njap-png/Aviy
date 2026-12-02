@@ -20,8 +20,9 @@ from aviy.training.checkpoints import (
     atomic_save_checkpoint,
     load_legacy_checkpoint,
     load_verified_checkpoint,
+    versioned_checkpoint_path,
 )
-from aviy.training.execution import TrainingExecutionGuard
+from aviy.training.execution import TrainingExecutionGuard, TrainingJobRegistry
 from aviy.training.schedules import warmup_cosine_scheduler
 
 
@@ -362,7 +363,20 @@ def train_steps(
     minimum_learning_rate_ratio: float = 0.0,
     checkpoint_metadata: dict[str, Any] | None = None,
     execution_guard: TrainingExecutionGuard | None = None,
+    job_registry: TrainingJobRegistry | None = None,
+    expected_checkpoint_digest: str | None = None,
+    checkpoint_interval: int | None = None,
 ) -> dict[str, object]:
+    if job_registry is not None and execution_guard is None:
+        raise ValueError("A job registry requires a governed execution guard")
+    if job_registry is not None and checkpoint_path is None:
+        raise ValueError("A registered training job requires a checkpoint path")
+    if checkpoint_interval is not None and (
+        isinstance(checkpoint_interval, bool)
+        or not isinstance(checkpoint_interval, int)
+        or checkpoint_interval < 1
+    ):
+        raise ValueError("checkpoint_interval must be a positive integer")
     if isinstance(steps, bool) or not isinstance(steps, int) or steps < 1:
         raise ValueError("steps must be a positive integer")
     if (
@@ -459,6 +473,7 @@ def train_steps(
         "scheduler_total_steps": scheduler_total_steps,
         "scheduler_warmup_steps": scheduler_warmup_steps,
         "minimum_learning_rate_ratio": float(minimum_learning_rate_ratio),
+        "checkpoint_interval": checkpoint_interval,
     }
 
     if resume_from_checkpoint is None:
@@ -478,6 +493,7 @@ def train_steps(
                 "workflow": checkpoint_metadata or {},
             },
             execution_guard=execution_guard,
+            expected_checkpoint_digest=expected_checkpoint_digest,
         )
         start_step = restored["step"]
         seed = restored["seed"]
@@ -494,6 +510,7 @@ def train_steps(
 
     model.train()
     losses: list[float] = []
+    latest_checkpoint_path: Path | None = None
     started = time.perf_counter()
 
     for offset in range(steps):
@@ -538,28 +555,59 @@ def train_steps(
             scheduler.step()
         losses.append(float(loss.detach().cpu()))
 
+        current_step = start_step + offset + 1
+        interval_reached = (
+            checkpoint_interval is not None
+            and (offset + 1) % checkpoint_interval == 0
+        )
+        should_checkpoint = checkpoint_path is not None and (
+            interval_reached or offset == steps - 1
+        )
+        if should_checkpoint and checkpoint_path is not None:
+            target_checkpoint_path = (
+                versioned_checkpoint_path(checkpoint_path, current_step)
+                if job_registry is not None
+                else Path(checkpoint_path)
+            )
+            latest_checkpoint_path = target_checkpoint_path
+            if execution_guard is not None:
+                execution_guard.verify()
+            if job_registry is not None and execution_guard is not None:
+                job_registry.transition(
+                    execution_guard.contract.job_id,
+                    expected_state="running",
+                    new_state="checkpointing",
+                )
+            save_checkpoint(
+                target_checkpoint_path,
+                model=model,
+                optimizer=optimizer,
+                step=current_step,
+                seed=seed,
+                scaler=scaler,
+                scheduler=scheduler,
+                metadata={
+                    "precision": precision,
+                    "batch_position": (batch_position + offset + 1) % len(batch_cache),
+                    "workflow": checkpoint_metadata or {},
+                    "engine_settings": engine_settings,
+                },
+                execution_guard=execution_guard,
+            )
+            if job_registry is not None and execution_guard is not None:
+                job_registry.record_checkpoint(
+                    execution_guard.contract,
+                    checkpoint_path=target_checkpoint_path,
+                    guard=execution_guard,
+                )
+                job_registry.transition(
+                    execution_guard.contract.job_id,
+                    expected_state="checkpointing",
+                    new_state="running",
+                )
+
     global_step = start_step + steps
     next_batch_position = (batch_position + steps) % len(batch_cache)
-
-    if checkpoint_path is not None:
-        if execution_guard is not None:
-            execution_guard.verify()
-        save_checkpoint(
-            checkpoint_path,
-            model=model,
-            optimizer=optimizer,
-            step=global_step,
-            seed=seed,
-            scaler=scaler,
-            scheduler=scheduler,
-            metadata={
-                "precision": precision,
-                "batch_position": next_batch_position,
-                "workflow": checkpoint_metadata or {},
-                "engine_settings": engine_settings,
-            },
-            execution_guard=execution_guard,
-        )
 
     if device.type == "cuda":
         torch.cuda.synchronize(device)
@@ -579,7 +627,8 @@ def train_steps(
         "final_loss": losses[-1],
         "elapsed_seconds": elapsed,
         "resources": resource_report(device),
-        "checkpoint": str(checkpoint_path) if checkpoint_path else None,
+        "checkpoint": str(latest_checkpoint_path or checkpoint_path) if checkpoint_path else None,
+        "checkpoint_base": str(checkpoint_path) if checkpoint_path else None,
         "next_batch_position": next_batch_position,
     }
 
