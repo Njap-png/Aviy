@@ -386,6 +386,12 @@ class AutonomousTrainingAuthority:
                         "status": "prepared_for_governance_review",
                         "ingestion": intake["ingestion"],
                         "candidate_package": package,
+                        "source_metadata": dict(source),
+                        "verified_evidence": {
+                            name: dict(item) for name, item in evidence.items()
+                            if isinstance(item, Mapping)
+                        },
+                        "stage": stage,
                     })
                 except (OSError, ValueError, TypeError, TimeoutError, URLError) as exc:
                     results.append({
