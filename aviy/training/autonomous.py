@@ -580,6 +580,10 @@ class AutonomousTrainingAuthority:
     ) -> dict[str, Any]:
         if not isinstance(authorization, MachineTrainingAuthorization):
             raise PermissionError("Machine authorization handle is invalid.")
+        if authorization.authority._scope_for(authorization).stage == "base_pretraining":
+            raise PermissionError(
+                "Base pretraining requires the existing human legal-review approval path."
+            )
         if fingerprint_prepared_dataset(dataset) != authorization.authority._dataset_digest(
             authorization
         ):
@@ -660,6 +664,10 @@ class AutonomousTrainingAuthority:
         training_configuration: dict[str, Any],
         expires_in_seconds: int = 3600,
     ) -> MachineTrainingAuthorization:
+        if stage == "base_pretraining":
+            raise PermissionError(
+                "Machine authorization cannot replace required human legal review for base pretraining."
+            )
         recomputed = self.evaluate_source(source, evidence, stage=stage)
         if (
             not decision.eligible
@@ -825,6 +833,10 @@ class AutonomousTrainingAuthority:
         manifest: Mapping[str, Any],
     ) -> None:
         """Recheck machine gates at the only point that writes an authorization."""
+        if scope.stage == "base_pretraining":
+            raise PermissionError(
+                "Base pretraining requires the existing human legal-review approval path."
+            )
         recomputed = self.evaluate_source(source, evidence, stage=scope.stage)
         fingerprint = fingerprint_prepared_dataset(dataset)
         if (
@@ -905,6 +917,10 @@ class AutonomousTrainingAuthority:
         authorization: MachineTrainingAuthorization,
         expected_scope: TrainingApprovalScope,
     ) -> dict[str, Any]:
+        if expected_scope.stage == "base_pretraining":
+            raise PermissionError(
+                "Machine authorization cannot replace required human legal review for base pretraining."
+            )
         _policy, current_digest = self._load_policy()
         if current_digest != authorization.policy_digest:
             raise PermissionError("Administrator policy changed after machine authorization.")
