@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+from typing import cast
 
 import pytest
 
@@ -13,8 +14,8 @@ def _digest(value: str) -> str:
 
 def test_job_contract_rejects_invalid_stage_and_fingerprints() -> None:
     with pytest.raises(ValueError, match="Unsupported training stage"):
-        execution.TrainingJobContract(  # type: ignore[arg-type]
-            "job-1", "unknown", _digest("data"), _digest("config")
+        execution.TrainingJobContract(
+            "job-1", cast(execution.TrainingStage, "unknown"), _digest("data"), _digest("config")
         )
 
     with pytest.raises(ValueError, match="SHA-256"):
@@ -79,14 +80,17 @@ def test_failed_state_requires_a_reason(tmp_path) -> None:
             "job-3", "tokenizer_training", _digest("data"), _digest("config")
         )
     )
+    registry.transition(
+        "job-3", expected_state="authorized_not_started", new_state="validating"
+    )
     with pytest.raises(ValueError, match="failure reason is required"):
         registry.transition(
-            "job-3", expected_state="authorized_not_started", new_state="failed"
+            "job-3", expected_state="validating", new_state="failed"
         )
 
     failed = registry.transition(
         "job-3",
-        expected_state="authorized_not_started",
+        expected_state="validating",
         new_state="failed",
         failure_reason="authorization check failed",
     )
@@ -115,7 +119,7 @@ def test_execution_guard_rechecks_authorization_each_time(monkeypatch) -> None:
     monkeypatch.setattr(execution, "require_training_authorization", verify)
 
     contract = execution.TrainingJobContract(
-        "job-4", "supervised_finetuning", _digest("data"), _digest("config")
+        "job-4", "supervised_finetuning", _digest("data"), _digest("config"), _digest("tokenizer")
     )
     scope = execution.TrainingApprovalScope(
         stage="supervised_finetuning",
