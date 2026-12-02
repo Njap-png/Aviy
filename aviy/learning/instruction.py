@@ -292,6 +292,7 @@ def sft_training_configuration(
     batch_size: int,
     seed: int,
     device_name: str,
+    epochs: int = 1,
 ) -> dict[str, object]:
     config = getattr(model, "config", None)
     if config is None:
@@ -302,6 +303,7 @@ def sft_training_configuration(
         "batch_size": batch_size,
         "seed": seed,
         "device_name": device_name,
+        "epochs": epochs,
         "dataset_fingerprint": _dataset_fingerprint(dataset),
         "tokenizer_fingerprint": _tokenizer_fingerprint(tokenizer),
         "model_config_fingerprint": _model_config_fingerprint(config),
@@ -437,6 +439,7 @@ def train_supervised_finetuning(
         batch_size=batch_size,
         seed=seed,
         device_name=device_name,
+        epochs=epochs,
     )
     if not is_training_authorization_handle(authorization):
         raise PermissionError("A durable, verified SFT authorization is required.")
