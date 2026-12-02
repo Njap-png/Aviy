@@ -567,7 +567,7 @@ def train_steps(
             target_checkpoint_path = (
                 versioned_checkpoint_path(checkpoint_path, current_step)
                 if job_registry is not None
-                else checkpoint_path
+                else Path(checkpoint_path)
             )
             latest_checkpoint_path = target_checkpoint_path
             if execution_guard is not None:
