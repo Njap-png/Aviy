@@ -49,7 +49,7 @@ def list_stale_training_jobs(
 ) -> None:
     """Assess old non-terminal jobs; this never infers process death or mutates state."""
     try:
-        cutoff = datetime.fromisoformat(stale_before.replace("Z", "+00:00"))
+        cutoff = datetime.fromisoformat(stale_before)
         records = _training_job_registry().list_stale_job_assessments(
             stale_before=cutoff,
             limit=limit,
