@@ -217,6 +217,9 @@ def pretrain_base_model(
     job_registry: TrainingJobRegistry | None = None,
 ) -> dict[str, object]:
     """Train Aviy Base on an explicitly authorized prepared English dataset."""
+    if job_registry is not None and checkpoint_path is None:
+        raise ValueError("A registered pretraining job requires a checkpoint path")
+
     for name, value, minimum in (
         ("steps", steps, 1),
         ("batch_size", batch_size, 1),
