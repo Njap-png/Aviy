@@ -12,6 +12,7 @@ import pytest
 from aviy.training.orchestration import (
     load_governed_training_authorization,
     load_governed_training_dataset,
+    discover_prepare_and_authorize,
     prepare_governed_training_package,
 )
 from tests.test_autonomous_training import _authority, _evidence, _source
@@ -196,6 +197,48 @@ def test_candidate_package_becomes_governed_machine_authorized_package(
     assert machine.validate_machine_dataset(
         reloaded_dataset, reloaded_authorization
     )["authorization_kind"] == "machine"
+
+
+def test_discovery_to_authorization_handoff_never_starts_training(
+    tmp_path, monkeypatch
+):
+    machine, _ledger, evidence_key = _authority(tmp_path, monkeypatch)
+    source = _source()
+    evidence = _evidence(evidence_key, machine.evidence_root)
+    candidate_package, ingestion_root, _ = _candidate_package(tmp_path, source)
+
+    def fake_discovery(*args, **kwargs):
+        return ({
+            "status": "prepared_for_governance_review",
+            "candidate_package": {"output_directory": str(candidate_package)},
+            "source_metadata": source,
+            "verified_evidence": evidence,
+        },)
+
+    monkeypatch.setattr(machine, "discover_and_prepare", fake_discovery)
+    results = discover_prepare_and_authorize(
+        (),
+        authority=machine,
+        evidence_collector=lambda _source: evidence,
+        stage="supervised_finetuning",
+        ingestion_root=ingestion_root,
+        candidate_root=tmp_path / "candidates",
+        output_root=tmp_path / "prepared",
+        tokenizer_fingerprint="1" * 64,
+        training_configuration={
+            "optimizer": "synthetic",
+            "steps": 1,
+            "vocabulary_size": 32,
+        },
+    )
+
+    assert len(results) == 1
+    assert results[0]["status"] == "authorized_not_started"
+    package = results[0]["package"]
+    assert package.authorization.authorization_id
+    receipt = json.loads(package.receipt_path.read_text(encoding="utf-8"))
+    assert receipt["training_started"] is False
+    assert receipt["human_approval_granted"] is False
 
 
 def test_base_pretraining_is_never_machine_orchestrated(tmp_path):
