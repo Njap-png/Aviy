@@ -9,7 +9,11 @@ from pathlib import Path
 
 import pytest
 
-from aviy.training.orchestration import prepare_governed_training_package
+from aviy.training.orchestration import (
+    load_governed_training_authorization,
+    load_governed_training_dataset,
+    prepare_governed_training_package,
+)
 from tests.test_autonomous_training import _authority, _evidence, _source
 
 
@@ -157,6 +161,14 @@ def test_candidate_package_becomes_governed_machine_authorized_package(
     assert receipt["training_started"] is False
     assert machine.validate_machine_dataset(
         result.prepared_dataset, result.authorization
+    )["authorization_kind"] == "machine"
+
+    reloaded_dataset = load_governed_training_dataset(result.dataset_path.parent)
+    reloaded_authorization = load_governed_training_authorization(
+        result.receipt_path, authority=machine
+    )
+    assert machine.validate_machine_dataset(
+        reloaded_dataset, reloaded_authorization
     )["authorization_kind"] == "machine"
 
 
