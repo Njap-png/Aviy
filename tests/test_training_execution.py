@@ -263,3 +263,91 @@ def test_job_coordinator_does_not_register_without_initial_authorization(
 
     assert calls["verify"] == 1
     assert registry.get(contract.job_id) is None
+
+
+def test_registry_lists_jobs_in_deterministic_bounded_order(tmp_path) -> None:
+    registry = execution.TrainingJobRegistry(tmp_path / "listed-jobs.sqlite3")
+    for job_id in ("job-c", "job-a", "job-b"):
+        registry.register(
+            execution.TrainingJobContract(
+                job_id, "tokenizer_training", _digest("data"), _digest("config")
+            )
+        )
+
+    records = registry.list_jobs()
+    assert {record.job_id for record in records} == {"job-a", "job-b", "job-c"}
+    assert len(registry.list_jobs(limit=2)) == 2
+    assert [record.job_id for record in registry.list_jobs(limit=3)] == [
+        "job-a", "job-b", "job-c"
+    ]
+
+
+@pytest.mark.parametrize("limit", [0, -1, 1001, True, 1.5])
+def test_registry_list_jobs_rejects_invalid_limits(tmp_path, limit) -> None:
+    registry = execution.TrainingJobRegistry(tmp_path / "invalid-list-limit.sqlite3")
+    with pytest.raises(ValueError, match="between 1 and 1000"):
+        registry.list_jobs(limit=limit)
+
+
+@pytest.mark.parametrize("interruption", [KeyboardInterrupt(), SystemExit(2)])
+def test_job_coordinator_persists_python_interruptions_and_reraises(
+    tmp_path, interruption
+) -> None:
+    registry = execution.TrainingJobRegistry(tmp_path / "interrupted-job.sqlite3")
+    coordinator = execution.TrainingJobCoordinator(registry)
+    contract = execution.TrainingJobContract(
+        "interrupted-job", "tokenizer_training", _digest("data"), _digest("config")
+    )
+    guard, _ = _coordinator_guard(contract)
+
+    def interrupt() -> None:
+        raise interruption
+
+    with pytest.raises(type(interruption)):
+        coordinator.execute(guard, interrupt)
+
+    record = registry.get(contract.job_id)
+    assert record is not None
+    assert record.state == "failed"
+    assert record.failure_reason == (
+        f"{type(interruption).__name__}: governed execution interrupted"
+    )
+
+
+def test_job_coordinator_preserves_original_error_if_registry_finalization_fails(
+    tmp_path, monkeypatch
+) -> None:
+    registry = execution.TrainingJobRegistry(tmp_path / "finalization-failure.sqlite3")
+    coordinator = execution.TrainingJobCoordinator(registry)
+    contract = execution.TrainingJobContract(
+        "finalization-failure-job",
+        "tokenizer_training",
+        _digest("data"),
+        _digest("config"),
+    )
+    guard, _ = _coordinator_guard(contract)
+    original_transition = registry.transition
+
+    def fail_terminal_transition(
+        job_id, *, expected_state, new_state, failure_reason=None
+    ):
+        if new_state == "failed":
+            raise OSError("registry unavailable")
+        return original_transition(
+            job_id,
+            expected_state=expected_state,
+            new_state=new_state,
+            failure_reason=failure_reason,
+        )
+
+    monkeypatch.setattr(registry, "transition", fail_terminal_transition)
+
+    def fail_operation() -> None:
+        raise RuntimeError("original operation failure")
+
+    with pytest.raises(RuntimeError, match="original operation failure"):
+        coordinator.execute(guard, fail_operation)
+
+    record = registry.get(contract.job_id)
+    assert record is not None
+    assert record.state == "running"
