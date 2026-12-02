@@ -162,7 +162,7 @@ def test_refuses_to_overwrite_candidate_review_package(tmp_path):
 
 def test_quarantines_candidate_without_a_stable_record_id(tmp_path):
     storage, ingestion_id = _ingest(
-        tmp_path, [{"text": ENGLISH, "language": "en"}]
+        tmp_path, [{"record_id": "", "text": ENGLISH, "language": "en"}]
     )
     result = prepare_ingestion_candidates(
         ingestion_id,
