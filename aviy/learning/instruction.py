@@ -684,15 +684,27 @@ def train_supervised_finetuning(
 
 
     if job_registry is None:
-        return run_training()
-    coordinator = TrainingJobCoordinator(job_registry)
-    if resume_from_checkpoint is None:
-        return coordinator.execute(execution_guard, lambda: run_training())
-    return coordinator.execute_resume(
-        execution_guard,
-        checkpoint_path=resume_from_checkpoint,
-        operation=run_training,
+        result = run_training()
+        job_state = None
+    else:
+        coordinator = TrainingJobCoordinator(job_registry)
+        if resume_from_checkpoint is None:
+            result = coordinator.execute(execution_guard, lambda: run_training())
+        else:
+            result = coordinator.execute_resume(
+                execution_guard,
+                checkpoint_path=resume_from_checkpoint,
+                operation=run_training,
+            )
+        job_record = job_registry.get(execution_guard.contract.job_id)
+        job_state = job_record.state if job_record is not None else None
+    result.update(
+        {
+            "training_job_id": execution_guard.contract.job_id,
+            "training_job_state": job_state,
+        }
     )
+    return result
 
 def evaluate_alignment(
     records: Sequence[object],
