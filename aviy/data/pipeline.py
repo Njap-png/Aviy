@@ -238,8 +238,16 @@ def prepare_dataset(
     test_ratio: float = 0.05,
     minimum_characters: int = 1,
     maximum_characters: int = 100_000,
+    allow_unapproved_records: bool = False,
 ) -> PreparedDataset:
-    """Validate, deduplicate and deterministically split approved records."""
+    """Validate, deduplicate and split records while preserving approval state.
+
+    ``allow_unapproved_records`` is for machine screening only. It does not
+    change a record's approval flag; training still requires a valid machine
+    authorization at its existing boundary.
+    """
+    if not isinstance(allow_unapproved_records, bool):
+        raise TypeError("allow_unapproved_records must be a boolean")
     ratios = (train_ratio, validation_ratio, test_ratio)
     if any(
         isinstance(value, bool)
@@ -345,7 +353,7 @@ def prepare_dataset(
             provenance_complete = False
             rejected += 1
             continue
-        if record.approved_for_training is not True:
+        if record.approved_for_training is not True and not allow_unapproved_records:
             rejected += 1
             continue
         if not text or not minimum_characters <= len(text) <= maximum_characters:
@@ -370,7 +378,7 @@ def prepare_dataset(
                 text=text,
                 source_id=record.source_id.strip(),
                 license=record.license.strip(),
-                approved_for_training=True,
+                approved_for_training=record.approved_for_training,
                 source_uri=record.source_uri.strip(),
                 record_id=record.record_id.strip() or fingerprint,
                 dataset_revision=record.dataset_revision.strip(),

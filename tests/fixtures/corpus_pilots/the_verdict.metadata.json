@@ -19,8 +19,10 @@
   "source_revision": "f03d8e8feab1afdd9ac303e3e5c4a9d0dd6397ee",
   "pinned_source_url": "https://raw.githubusercontent.com/rasbt/LLMs-from-scratch/f03d8e8feab1afdd9ac303e3e5c4a9d0dd6397ee/ch02/01_main-chapter-code/the-verdict.txt",
   "source_sha256": "2ec50966e77f225e67eb0a1f4c52413f9759cdb6b24314a6ae3497f4b58f163a",
-  "fixture_sha256": "2ec50966e77f225e67eb0a1f4c52413f9759cdb6b24314a6ae3497f4b58f163a",
-  "byte_count": 20480,
+  "fixture_sha256": "f6c2dd85dffabdf60cf63c13614acd436ae2086dbc14510dac99759f129b65b2",
+  "source_byte_count": 20479,
+  "fixture_byte_count": 20645,
+  "byte_count": 20645,
   "encoding": "UTF-8",
   "training_performed": false,
   "governance_note": "Test fixture only. This copy does not establish rights clearance, production source registration, tokenizer-training approval, or Base-pretraining approval."

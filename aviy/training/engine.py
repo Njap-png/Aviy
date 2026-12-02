@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import copy
+import dataclasses
 import json
 import math
 import random
@@ -16,6 +18,7 @@ from torch import nn
 from aviy.math.reproducibility import get_device, set_seed
 from aviy.training.checkpoints import (
     atomic_save_checkpoint,
+    load_legacy_checkpoint,
     load_verified_checkpoint,
 )
 from aviy.training.schedules import warmup_cosine_scheduler
@@ -49,21 +52,93 @@ def save_checkpoint(
         raise ValueError("Checkpoint step cannot be negative.")
 
     payload = {
-        "format": "aviy-checkpoint-v1",
+        "format": "aviy-checkpoint-v2",
         "model": model.state_dict(),
         "optimizer": optimizer.state_dict(),
         "scaler": scaler.state_dict() if scaler is not None else {},
         "scheduler": scheduler.state_dict() if scheduler is not None else {},
         "step": step,
         "seed": seed,
-        "metadata": metadata or {},
+        "metadata": metadata if metadata is not None else {},
         "python_rng": random.getstate(),
         "torch_rng": torch.get_rng_state(),
         "cuda_rng": torch.cuda.get_rng_state_all()
         if torch.cuda.is_available()
         else None,
+        "model_class": f"{type(model).__module__}.{type(model).__qualname__}",
+        "model_config": (
+            dataclasses.asdict(model.config)  # type: ignore[arg-type]
+            if dataclasses.is_dataclass(getattr(model, "config", None))
+            else dict(vars(model.config))
+            if getattr(model, "config", None) is not None
+            and hasattr(model.config, "__dict__")
+            else {}
+        ),
+        "optimizer_class": (
+            f"{type(optimizer).__module__}.{type(optimizer).__qualname__}"
+        ),
     }
     atomic_save_checkpoint(path, payload)
+
+
+def migrate_legacy_checkpoint(
+    source: str | Path,
+    destination: str | Path,
+    *,
+    model: nn.Module,
+    optimizer: torch.optim.Optimizer,
+    trust_legacy_checkpoint: bool = False,
+) -> None:
+    """Migrate a locally verified v1 checkpoint after explicit operator trust.
+
+    Historical files are loaded with weights-only deserialization. Their old
+    colocated digest is checked for corruption, never treated as authenticity.
+    """
+    legacy = load_legacy_checkpoint(
+        source, trust_legacy_checkpoint=trust_legacy_checkpoint
+    )
+    if type(optimizer) is not torch.optim.AdamW:
+        raise ValueError("Legacy Aviy checkpoints can only migrate into AdamW.")
+    expected_state = model.state_dict()
+    legacy_state = legacy["model"]
+    if legacy_state.keys() != expected_state.keys():
+        raise ValueError("Legacy checkpoint tensor names do not match the model.")
+    for name, expected in expected_state.items():
+        value = legacy_state[name]
+        if value.shape != expected.shape or value.dtype != expected.dtype:
+            raise ValueError(f"Legacy checkpoint tensor is incompatible: {name}.")
+
+    legacy_groups = legacy["optimizer"]["param_groups"]
+    active_groups = optimizer.param_groups
+    if len(legacy_groups) != len(active_groups):
+        raise ValueError("Legacy optimizer parameter groups are incompatible.")
+    for old_group, active_group in zip(legacy_groups, active_groups, strict=True):
+        if (
+            not isinstance(old_group, dict)
+            or not isinstance(old_group.get("params"), list)
+            or len(old_group["params"]) != len(active_group["params"])
+        ):
+            raise ValueError("Legacy optimizer parameter layout is incompatible.")
+
+    config = getattr(model, "config", None)
+    if dataclasses.is_dataclass(config):
+        model_config = dataclasses.asdict(config)  # type: ignore[arg-type]
+    elif config is not None and hasattr(config, "__dict__"):
+        model_config = dict(vars(config))
+    else:
+        model_config = {}
+    migrated = dict(legacy)
+    migrated.update(
+        {
+            "format": "aviy-checkpoint-v2",
+            "model_class": f"{type(model).__module__}.{type(model).__qualname__}",
+            "model_config": model_config,
+            "optimizer_class": (
+                f"{type(optimizer).__module__}.{type(optimizer).__qualname__}"
+            ),
+        }
+    )
+    atomic_save_checkpoint(destination, migrated)
 
 
 def load_checkpoint(
@@ -75,8 +150,65 @@ def load_checkpoint(
     map_location: str | torch.device = "cpu",
     scheduler: torch.optim.lr_scheduler.LRScheduler | None = None,
     expected_precision: str | None = None,
+    expected_metadata: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     payload = load_verified_checkpoint(path, map_location=map_location)
+
+    expected_model_class = f"{type(model).__module__}.{type(model).__qualname__}"
+    if payload["model_class"] != expected_model_class:
+        raise ValueError("Checkpoint model type does not match the active model.")
+    config = getattr(model, "config", None)
+    expected_config = (
+        dataclasses.asdict(config)  # type: ignore[arg-type]
+        if dataclasses.is_dataclass(config)
+        else dict(vars(config)) if config is not None and hasattr(config, "__dict__") else {}
+    )
+    if payload["model_config"] != expected_config:
+        raise ValueError("Checkpoint model configuration is incompatible.")
+    expected_optimizer = (
+        f"{type(optimizer).__module__}.{type(optimizer).__qualname__}"
+    )
+    if payload["optimizer_class"] != expected_optimizer:
+        raise ValueError("Checkpoint optimizer type is incompatible.")
+
+    model_state = payload["model"]
+    expected_state = model.state_dict()
+    if model_state.keys() != expected_state.keys():
+        raise ValueError("Checkpoint tensor names do not match the model.")
+    for name, expected in expected_state.items():
+        value = model_state[name]
+        if value.shape != expected.shape or value.dtype != expected.dtype:
+            raise ValueError(f"Checkpoint tensor is incompatible: {name}.")
+
+    saved_optimizer = payload["optimizer"]
+    current_optimizer = optimizer.state_dict()
+    saved_groups = saved_optimizer["param_groups"]
+    if len(saved_groups) != len(current_optimizer["param_groups"]):
+        raise ValueError("Checkpoint optimizer parameter groups are incompatible.")
+    saved_ids: set[int] = set()
+    for saved_group, current_group, active_group in zip(
+        saved_groups, current_optimizer["param_groups"], optimizer.param_groups, strict=True
+    ):
+        identifiers = saved_group.get("params") if isinstance(saved_group, dict) else None
+        active_parameters = active_group["params"]
+        if (
+            not isinstance(identifiers, list)
+            or len(identifiers) != len(active_parameters)
+            or any(isinstance(item, bool) or not isinstance(item, int) for item in identifiers)
+            or saved_ids.intersection(identifiers)
+        ):
+            raise ValueError("Checkpoint optimizer parameter IDs are invalid.")
+        saved_ids.update(identifiers)
+    if not set(saved_optimizer["state"]).issubset(saved_ids):
+        raise ValueError("Checkpoint optimizer state refers to unknown parameters.")
+    for group, active_group in zip(saved_groups, optimizer.param_groups, strict=True):
+        for identifier, parameter in zip(group["params"], active_group["params"], strict=True):
+            state = saved_optimizer["state"].get(identifier, {})
+            if not isinstance(state, dict):
+                raise TypeError("Checkpoint optimizer slot state is invalid.")
+            for slot in state.values():
+                if isinstance(slot, torch.Tensor) and slot.numel() != 1 and slot.shape != parameter.shape:
+                    raise ValueError("Checkpoint optimizer tensor shape is incompatible.")
 
     if expected_precision is not None:
         checkpoint_metadata = payload.get("metadata", {})
@@ -91,23 +223,69 @@ def load_checkpoint(
                 f"{checkpoint_metadata['precision']!r} != {expected_precision!r}."
             )
 
-    model.load_state_dict(payload["model"])
-    optimizer.load_state_dict(payload["optimizer"])
+    if expected_metadata is not None:
+        def matches(actual: object, expected: object) -> bool:
+            if isinstance(expected, dict):
+                return isinstance(actual, dict) and all(
+                    key in actual and matches(actual[key], value)
+                    for key, value in expected.items()
+                )
+            return actual == expected
 
-    if scaler is not None and payload.get("scaler"):
-        scaler.load_state_dict(payload["scaler"])
-    if scheduler is not None:
-        scheduler_state = payload.get("scheduler")
-        if not isinstance(scheduler_state, dict) or not scheduler_state:
-            raise ValueError("Checkpoint does not contain scheduler state.")
-        scheduler.load_state_dict(scheduler_state)
+        if not matches(payload["metadata"], expected_metadata):
+            raise ValueError("Checkpoint workflow or training settings are incompatible.")
 
-    random.setstate(payload["python_rng"])
-    torch.set_rng_state(payload["torch_rng"].cpu())
+    scheduler_state = payload["scheduler"]
+    if scheduler is not None and not scheduler_state:
+        raise ValueError("Checkpoint does not contain scheduler state.")
+    if scheduler is None and scheduler_state:
+        raise ValueError("Checkpoint contains scheduler state but none is configured.")
 
-    cuda_rng = payload.get("cuda_rng")
-    if cuda_rng is not None and torch.cuda.is_available():
-        torch.cuda.set_rng_state_all([state.cpu() for state in cuda_rng])
+    before_model = {name: value.detach().clone() for name, value in expected_state.items()}
+    before_optimizer = copy.deepcopy(current_optimizer)
+    before_scaler = copy.deepcopy(scaler.state_dict()) if scaler is not None else None
+    before_scheduler = copy.deepcopy(scheduler.state_dict()) if scheduler is not None else None
+    before_python_rng = random.getstate()
+    before_torch_rng = torch.get_rng_state()
+    before_cuda_rng = torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None
+    try:
+        model.load_state_dict(model_state, strict=True)
+        optimizer.load_state_dict(saved_optimizer)
+        if scaler is not None and payload["scaler"]:
+            scaler.load_state_dict(payload["scaler"])
+        if scheduler is not None:
+            scheduler.load_state_dict(scheduler_state)
+        random.setstate(payload["python_rng"])
+        torch.set_rng_state(payload["torch_rng"].cpu())
+        cuda_rng = payload["cuda_rng"]
+        if cuda_rng is not None and torch.cuda.is_available():
+            if len(cuda_rng) != torch.cuda.device_count():
+                raise ValueError("Checkpoint CUDA RNG device count is incompatible.")
+            torch.cuda.set_rng_state_all([state.cpu() for state in cuda_rng])
+    except Exception as restore_error:
+        rollback_errors: list[Exception] = []
+
+        def rollback(action: Any) -> None:
+            try:
+                action()
+            except Exception as exc:  # noqa: BLE001 - continue best-effort rollback.
+                rollback_errors.append(exc)
+
+        rollback(lambda: model.load_state_dict(before_model, strict=True))
+        rollback(lambda: optimizer.load_state_dict(before_optimizer))
+        if scaler is not None and before_scaler is not None:
+            rollback(lambda: scaler.load_state_dict(before_scaler))
+        if scheduler is not None and before_scheduler is not None:
+            rollback(lambda: scheduler.load_state_dict(before_scheduler))
+        rollback(lambda: random.setstate(before_python_rng))
+        rollback(lambda: torch.set_rng_state(before_torch_rng))
+        if before_cuda_rng is not None and torch.cuda.is_available():
+            rollback(lambda: torch.cuda.set_rng_state_all(before_cuda_rng))
+        if rollback_errors:
+            raise RuntimeError(
+                "Checkpoint restoration failed and rollback was incomplete."
+            ) from restore_error
+        raise
 
     return payload
 
@@ -218,6 +396,13 @@ def train_steps(
 
     start_step = 0
     batch_position = 0
+    engine_settings = {
+        "learning_rate": float(learning_rate),
+        "precision": precision,
+        "scheduler_total_steps": scheduler_total_steps,
+        "scheduler_warmup_steps": scheduler_warmup_steps,
+        "minimum_learning_rate_ratio": float(minimum_learning_rate_ratio),
+    }
 
     if resume_from_checkpoint is None:
         set_seed(seed)
@@ -229,6 +414,10 @@ def train_steps(
             scaler=scaler,
             scheduler=scheduler,
             expected_precision=precision,
+            expected_metadata={
+                "engine_settings": engine_settings,
+                "workflow": checkpoint_metadata or {},
+            },
         )
         start_step = restored["step"]
         seed = restored["seed"]
@@ -303,6 +492,7 @@ def train_steps(
                 "precision": precision,
                 "batch_position": next_batch_position,
                 "workflow": checkpoint_metadata or {},
+                "engine_settings": engine_settings,
             },
         )
 

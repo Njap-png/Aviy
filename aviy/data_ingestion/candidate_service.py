@@ -187,13 +187,14 @@ def prepare_ingestion_candidates(
                     issues.append("disallowed_control_character")
 
             record_id = candidate.get("record_id")
-            if record_id is not None:
-                if not isinstance(record_id, str) or not record_id.strip():
-                    issues.append("invalid_record_id")
-                elif record_id in seen_ids:
-                    issues.append("duplicate_record_id")
-                else:
-                    seen_ids.add(record_id)
+            if not isinstance(record_id, str) or not record_id.strip():
+                issues.append("missing_or_invalid_record_id")
+            elif record_id != record_id.strip():
+                issues.append("noncanonical_record_id")
+            elif record_id in seen_ids:
+                issues.append("duplicate_record_id")
+            else:
+                seen_ids.add(record_id)
 
             if normalized:
                 content_hash = hashlib.sha256(

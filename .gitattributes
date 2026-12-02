@@ -1,0 +1,2 @@
+# Keep the byte-level test fixture identical across Windows and POSIX checkouts.
+tests/fixtures/corpus_pilots/the_verdict.txt text eol=crlf

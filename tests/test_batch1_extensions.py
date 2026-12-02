@@ -107,7 +107,7 @@ class BatchOneExtensionTests(unittest.TestCase):
             with path.open("ab") as stream:
                 stream.write(b"corruption")
 
-            with self.assertRaisesRegex(ValueError, "SHA-256"):
+            with self.assertRaisesRegex(PermissionError, "authentication"):
                 verify_checkpoint(path)
 
     def test_interrupted_training_resume_matches_continuous_run(self) -> None:
@@ -219,7 +219,7 @@ class BatchOneExtensionTests(unittest.TestCase):
         ):
             self.assertTrue(torch.equal(expected, actual))
 
-    def test_missing_checkpoint_sidecar_is_rejected(self) -> None:
+    def test_checkpoint_without_optional_digest_sidecar_is_still_authenticated(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "model.pt"
             train_steps(
@@ -234,8 +234,7 @@ class BatchOneExtensionTests(unittest.TestCase):
 
             Path(str(path) + ".sha256").unlink()
 
-            with self.assertRaisesRegex(ValueError, "sidecar is missing"):
-                verify_checkpoint(path)
+            self.assertEqual(len(verify_checkpoint(path)), 64)
 
     def test_experiment_metadata_and_lineage(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

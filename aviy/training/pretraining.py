@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 from collections.abc import Sequence
 from pathlib import Path
@@ -14,9 +16,12 @@ from aviy.data.pipeline import PreparedDataset
 from aviy.models.base_model import AviyBaseLM, validate_tokenizer_compatibility
 from aviy.tokenizer.bpe import ByteBPETokenizer
 from aviy.training.authorization import (
-    TrainingAuthorization,
+    TrainingApprovalHandle,
+    build_training_scope,
     fingerprint_prepared_dataset,
+    is_training_authorization_handle,
     require_training_authorization,
+    validate_training_dataset,
 )
 from aviy.training.checkpoints import load_verified_checkpoint
 from aviy.training.engine import train_steps
@@ -25,6 +30,44 @@ from aviy.training.engine import train_steps
 def _is_english(language: str) -> bool:
     normalized = language.strip().lower().replace("_", "-")
     return normalized in {"en", "eng", "english"} or normalized.startswith("en-")
+
+
+def _tokenizer_fingerprint(tokenizer: ByteBPETokenizer) -> str:
+    encoded = json.dumps(
+        {"vocabulary_size": tokenizer.vocabulary_size, "merges": tokenizer.merges},
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def pretraining_training_configuration(
+    model: AviyBaseLM,
+    tokenizer: ByteBPETokenizer,
+    *,
+    batch_size: int,
+    learning_rate: float,
+    seed: int,
+    precision: str,
+    device_name: str,
+    scheduler_total_steps: int | None,
+    scheduler_warmup_steps: int,
+    minimum_learning_rate_ratio: float,
+) -> dict[str, object]:
+    return {
+        "model_config": vars(model.config).copy(),
+        "tokenizer_vocabulary_size": tokenizer.vocabulary_size,
+        "batch_size": batch_size,
+        "context_length": model.config.context_length,
+        "learning_rate": float(learning_rate),
+        "seed": seed,
+        "precision": precision,
+        "device_name": device_name,
+        "scheduler_total_steps": scheduler_total_steps,
+        "scheduler_warmup_steps": scheduler_warmup_steps,
+        "minimum_learning_rate_ratio": minimum_learning_rate_ratio,
+    }
 
 
 class _TextRecord(Protocol):
@@ -158,7 +201,7 @@ def pretrain_base_model(
     scheduler_total_steps: int | None = None,
     scheduler_warmup_steps: int = 0,
     minimum_learning_rate_ratio: float = 0.0,
-    authorization: TrainingAuthorization | None = None,
+    authorization: object | None = None,
 ) -> dict[str, object]:
     """Train Aviy Base on an explicitly authorized prepared English dataset."""
     for name, value, minimum in (
@@ -169,7 +212,16 @@ def pretrain_base_model(
         if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
             raise ValueError(f"{name} must be an integer greater than or equal to {minimum}")
 
-    if not dataset.audit.passed:
+    machine_authorized = is_training_authorization_handle(authorization) and not isinstance(
+        authorization, TrainingApprovalHandle
+    )
+    if not dataset.audit.passed and not (
+        machine_authorized
+        and dataset.audit.accepted > 0
+        and dataset.audit.provenance_complete
+        and dataset.audit.privacy_scan_passed
+        and dataset.audit.split_integrity_passed
+    ):
         raise ValueError("Pretraining dataset audit did not pass")
 
     records = tuple(dataset.records)
@@ -180,7 +232,10 @@ def pretrain_base_model(
     for record in records:
         if getattr(record, "split", None) not in allowed_splits:
             raise ValueError("Prepared dataset contains an unknown split")
-        if getattr(record, "approved_for_training", False) is not True:
+        if (
+            getattr(record, "approved_for_training", False) is not True
+            and not machine_authorized
+        ):
             raise PermissionError("Prepared dataset contains a non-approved record")
         language = getattr(record, "language", "")
         if not isinstance(language, str) or not _is_english(language):
@@ -191,12 +246,34 @@ def pretrain_base_model(
     )
     if not train_records:
         raise ValueError("Prepared dataset has no training-split records")
+    if not is_training_authorization_handle(authorization):
+        raise PermissionError("A durable, verified training authorization is required.")
+    validate_training_dataset(dataset, authorization)
 
     fingerprint = fingerprint_prepared_dataset(dataset)
-    require_training_authorization(
+    tokenizer_hash = _tokenizer_fingerprint(tokenizer)
+    configuration = pretraining_training_configuration(
+        model,
+        tokenizer,
+        batch_size=batch_size,
+        learning_rate=learning_rate,
+        seed=seed,
+        precision=precision,
+        device_name=device_name,
+        scheduler_total_steps=scheduler_total_steps,
+        scheduler_warmup_steps=scheduler_warmup_steps,
+        minimum_learning_rate_ratio=minimum_learning_rate_ratio,
+    )
+    expected_scope = build_training_scope(
         authorization,
-        expected_stage="base_pretraining",
-        expected_fingerprint=fingerprint,
+        stage="base_pretraining",
+        dataset_fingerprint=fingerprint,
+        tokenizer_fingerprint=tokenizer_hash,
+        training_configuration=configuration,
+    )
+    approval_receipt = require_training_authorization(
+        authorization,
+        expected_scope=expected_scope,
     )
 
     config = model.config
@@ -225,15 +302,12 @@ def pretrain_base_model(
 
     settings: dict[str, object] = {
         "dataset_fingerprint": fingerprint,
-        "tokenizer_vocabulary_size": tokenizer.vocabulary_size,
-        "model_config": vars(config).copy(),
-        "batch_size": batch_size,
-        "context_length": context_length,
-        "learning_rate": float(learning_rate),
-        "seed": seed,
-        "scheduler_total_steps": scheduler_total_steps,
-        "scheduler_warmup_steps": scheduler_warmup_steps,
-        "minimum_learning_rate_ratio": minimum_learning_rate_ratio,
+        "tokenizer_fingerprint": tokenizer_hash,
+        **configuration,
+    }
+    workflow_metadata = {
+        "pretraining": settings,
+        "training_approval": approval_receipt,
     }
 
     if resume_from_checkpoint is not None:
@@ -244,7 +318,7 @@ def pretrain_base_model(
         if not isinstance(metadata, dict):
             raise ValueError("Pretraining checkpoint metadata is invalid")
         workflow = metadata.get("workflow")
-        if not isinstance(workflow, dict) or workflow.get("pretraining") != settings:
+        if not isinstance(workflow, dict) or workflow != workflow_metadata:
             raise ValueError("Checkpoint does not match this pretraining dataset or configuration")
 
     report = train_steps(
@@ -260,7 +334,7 @@ def pretrain_base_model(
         scheduler_total_steps=scheduler_total_steps,
         scheduler_warmup_steps=scheduler_warmup_steps,
         minimum_learning_rate_ratio=minimum_learning_rate_ratio,
-        checkpoint_metadata={"pretraining": settings},
+        checkpoint_metadata=workflow_metadata,
     )
 
     report.update(

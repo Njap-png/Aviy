@@ -50,6 +50,46 @@ def _make_validator():
     return service.verify
 
 
+def _make_training_approval_authority(source_registry: Path, corpus_manifest: Path):
+    """Load durable approval services from deployment-controlled settings."""
+    import json
+
+    from aviy.security.authentication import AuthenticationService
+    from aviy.training.authorization import TrainingApprovalAuthority
+
+    auth_key = os.environ.get("AVIY_TOKEN_SIGNING_KEY")
+    roster_path = os.environ.get("AVIY_TRAINING_APPROVER_ROSTER")
+    evidence_root = os.environ.get("AVIY_TRAINING_EVIDENCE_ROOT")
+    audit_head = os.environ.get("AVIY_TRAINING_APPROVAL_AUDIT_HEAD")
+    if not auth_key or len(auth_key.encode("utf-8")) < 32:
+        raise RuntimeError("Set AVIY_TOKEN_SIGNING_KEY to at least 32 bytes.")
+    if not roster_path or not evidence_root or not audit_head:
+        raise RuntimeError(
+            "Set AVIY_TRAINING_APPROVER_ROSTER, AVIY_TRAINING_EVIDENCE_ROOT, "
+            "and AVIY_TRAINING_APPROVAL_AUDIT_HEAD."
+        )
+    roster = json.loads(Path(roster_path).read_text(encoding="utf-8"))
+    if not isinstance(roster, dict):
+        raise TypeError("Training approver roster must be a JSON object.")
+    authentication = AuthenticationService(
+        database=Path(os.environ.get("AVIY_AUTH_DB", "data/aviy_auth.sqlite3")),
+        signing_key=auth_key.encode("utf-8"),
+    )
+    return TrainingApprovalAuthority(
+        database=Path(
+            os.environ.get(
+                "AVIY_TRAINING_APPROVAL_DB", "data/aviy_training_approvals.sqlite3"
+            )
+        ),
+        authentication=authentication,
+        trusted_approvers=roster,
+        source_registry=source_registry,
+        corpus_manifest=corpus_manifest,
+        evidence_root=Path(evidence_root),
+        audit_head=Path(audit_head),
+    )
+
+
 @app.command()
 def serve(
     host: str = typer.Option("127.0.0.1", "--host"),
@@ -75,7 +115,9 @@ def pretrain(
     dataset: Path = typer.Option(..., "--dataset", exists=True, dir_okay=False),  # noqa: B008
     audit: Path = typer.Option(..., "--audit", exists=True, dir_okay=False),  # noqa: B008
     tokenizer_path: Path = typer.Option(..., "--tokenizer", exists=True, dir_okay=False),  # noqa: B008
-    authorization_path: Path = typer.Option(..., "--authorization", exists=True, dir_okay=False),  # noqa: B008
+    approval_id: str = typer.Option(..., "--approval-id"),
+    source_registry: Path = typer.Option(..., "--source-registry", exists=True, dir_okay=False),  # noqa: B008
+    corpus_manifest: Path = typer.Option(..., "--corpus-manifest", exists=True, dir_okay=False),  # noqa: B008
     checkpoint: Path = typer.Option(..., "--checkpoint"),  # noqa: B008
     report_path: Path = typer.Option(Path("reports/base_pretraining_report.json"), "--report"),  # noqa: B008
     steps: int = typer.Option(100, "--steps", min=1),
@@ -95,7 +137,7 @@ def pretrain(
     from aviy.data.pipeline import DatasetAudit, PreparedDataset, read_jsonl
     from aviy.models.base_model import AviyBaseLM, BaseModelConfig
     from aviy.tokenizer.bpe import ByteBPETokenizer
-    from aviy.training.authorization import TrainingAuthorization
+    from aviy.training.authorization import TrainingApprovalHandle
     from aviy.training.engine import write_training_report
     from aviy.training.initialization import load_random_initialization
     from aviy.training.pretraining import pretrain_base_model
@@ -118,10 +160,10 @@ def pretrain(
         )
         prepared = PreparedDataset(records=tuple(records), audit=dataset_audit)
 
-        authorization_data = json.loads(
-            authorization_path.read_text(encoding="utf-8")
+        approval_authority = _make_training_approval_authority(
+            source_registry, corpus_manifest
         )
-        authorization = TrainingAuthorization(**authorization_data)
+        authorization = TrainingApprovalHandle(approval_authority, approval_id)
 
         config_data = {}
         if model_config_path is not None:
@@ -154,7 +196,7 @@ def pretrain(
         )
         write_training_report(result, report_path)
         typer.echo(json.dumps(result, indent=2, ensure_ascii=False))
-    except (ValueError, TypeError, PermissionError, OSError, KeyError) as exc:
+    except (ValueError, TypeError, PermissionError, OSError, KeyError, RuntimeError) as exc:
         typer.echo(f"Pretraining rejected: {exc}", err=True)
         raise typer.Exit(code=1) from exc
 

@@ -3,6 +3,8 @@ import json
 import re
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -36,18 +38,25 @@ def test_no_candidate_has_training_permission():
     assert all(item["training_allowed"] is False for item in data["sources"])
 
 
-def test_fineweb_pilot_hashes_match_register():
+@pytest.mark.parametrize("source_id", ["fineweb_english", "fineweb2_swahili"])
+def test_fineweb_pilot_hashes_match_register(source_id: str) -> None:
     path = ROOT / "data/aviy_corpus/manifests/source_review_register.json"
     data = json.loads(path.read_text(encoding="utf-8"))
+    item = next(source for source in data["sources"] if source["source_id"] == source_id)
+    sample = item.get("inspection_sample")
+    assert sample is not None
 
-    for item in data["sources"]:
-        sample = item.get("inspection_sample")
-        if sample is None:
-            continue
-        file_path = ROOT / sample["path"]
-        digest = hashlib.sha256(file_path.read_bytes()).hexdigest().upper()
-        assert digest == sample["sha256"]
-        assert file_path.stat().st_size == sample["bytes"]
+    file_path = ROOT / sample["path"]
+    if not file_path.is_file():
+        pytest.skip(
+            "Inspection-only FineWeb pilot files are intentionally not distributed "
+            f"in this source checkout: {sample['path']}"
+        )
+
+    raw = file_path.read_bytes()
+    digest = hashlib.sha256(raw).hexdigest().upper()
+    assert digest == sample["sha256"]
+    assert len(raw) == sample["bytes"]
 
 
 def test_review_report_has_no_unresolved_hash_placeholders():

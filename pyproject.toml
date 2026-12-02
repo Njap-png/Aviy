@@ -15,7 +15,8 @@ dependencies = [
     "fastapi>=0.110,<1",
     "uvicorn>=0.29,<1",
     "numpy>=1.26,<3",
-    "torch>=2.4,<3"
+    "torch>=2.4,<3",
+    "cryptography>=42,<47"
 ]
 
 [project.optional-dependencies]

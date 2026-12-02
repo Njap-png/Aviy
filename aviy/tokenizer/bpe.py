@@ -283,23 +283,50 @@ class ByteBPETokenizer:
         minimum_pair_frequency: int = 2,
         authorization: object | None = None,
     ) -> ByteBPETokenizer:
-        """Train from a passing dataset only with matching explicit authorization."""
+        """Train only with a signed approval for this dataset and tokenizer config."""
         from aviy.training.authorization import (
+            build_training_scope,
             fingerprint_prepared_dataset,
+            is_training_authorization_handle,
             require_training_authorization,
+            validate_training_dataset,
         )
 
-        if not dataset.audit.passed:
+        machine_authorized = is_training_authorization_handle(authorization) and not hasattr(
+            authorization, "approval_id"
+        )
+        if not dataset.audit.passed and not (
+            machine_authorized
+            and dataset.audit.accepted > 0
+            and dataset.audit.provenance_complete
+            and dataset.audit.privacy_scan_passed
+            and dataset.audit.split_integrity_passed
+        ):
             raise ValueError("Tokenizer training requires a passing dataset audit")
         training_texts = [
             record.text for record in dataset.records if record.split == "train"
         ]
         if not training_texts:
             raise ValueError("The audited dataset has no training-split records")
+        if not is_training_authorization_handle(authorization):
+            raise PermissionError("A durable, verified tokenizer authorization is required.")
+        validate_training_dataset(dataset, authorization)
+        training_configuration = {
+            "vocabulary_size": vocabulary_size,
+            "minimum_pair_frequency": minimum_pair_frequency,
+            "tokenizer_format": "aviy-byte-bpe-v1",
+            "normalization": "NFC",
+        }
+        expected_scope = build_training_scope(
+            authorization,
+            stage="tokenizer_training",
+            dataset_fingerprint=fingerprint_prepared_dataset(dataset),
+            tokenizer_fingerprint=None,
+            training_configuration=training_configuration,
+        )
         require_training_authorization(
             authorization,
-            expected_stage="tokenizer_training",
-            expected_fingerprint=fingerprint_prepared_dataset(dataset),
+            expected_scope=expected_scope,
         )
         return cls.train(
             training_texts,

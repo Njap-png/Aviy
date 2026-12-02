@@ -1,6 +1,5 @@
 """Synthetic-only tests for governed Aviy Base pretraining."""
 
-from datetime import UTC, datetime
 from itertools import pairwise
 
 import pytest
@@ -9,11 +8,11 @@ import torch
 from aviy.data.pipeline import DatasetRecord, PreparedDataset, prepare_dataset
 from aviy.models.base_model import AviyBaseLM, BaseModelConfig
 from aviy.tokenizer.bpe import ByteBPETokenizer
-from aviy.training.authorization import (
-    TrainingAuthorization,
-    fingerprint_prepared_dataset,
+from aviy.training.pretraining import (
+    pretrain_base_model,
+    pretraining_training_configuration,
 )
-from aviy.training.pretraining import pretrain_base_model
+from tests.training_approval_helpers import make_approval
 
 
 def make_dataset(language: str = "en") -> PreparedDataset:
@@ -21,9 +20,9 @@ def make_dataset(language: str = "en") -> PreparedDataset:
         DatasetRecord(
             text=f"This is a synthetic English training sentence number {index}.",
             source_id="synthetic-test-fixture",
-            license="CC-BY-4.0",
+            license="public-domain",
             approved_for_training=True,
-            source_uri="test://synthetic-pretraining",
+            source_uri="https://example.invalid/synthetic-pretraining",
             record_id=f"synthetic-{index}",
             language=language,
         )
@@ -31,7 +30,7 @@ def make_dataset(language: str = "en") -> PreparedDataset:
     ]
     return prepare_dataset(
         records,
-        allowed_licenses=["CC-BY-4.0"],
+        allowed_licenses=["public-domain"],
         seed=42,
     )
 
@@ -50,14 +49,16 @@ def make_model() -> AviyBaseLM:
     )
 
 
-def make_authorization(dataset: PreparedDataset) -> TrainingAuthorization:
-    return TrainingAuthorization(
-        stage="base_pretraining",
-        dataset_fingerprint=fingerprint_prepared_dataset(dataset),
-        approver="synthetic-test-only",
-        authorized_at=datetime.now(UTC).isoformat(),
-        evidence_reference="test://synthetic-fixture-only",
+def make_authorization(dataset: PreparedDataset, tmp_path, *, batch_size=2):
+    model, tokenizer = make_model(), ByteBPETokenizer()
+    settings = pretraining_training_configuration(
+        model, tokenizer, batch_size=batch_size, learning_rate=1e-4, seed=42,
+        precision="fp32", device_name="cpu", scheduler_total_steps=None,
+        scheduler_warmup_steps=0, minimum_learning_rate_ratio=0.0,
     )
+    from aviy.training.pretraining import _tokenizer_fingerprint
+    return make_approval(tmp_path / f"approval-{batch_size}", dataset, "base_pretraining", settings,
+                         _tokenizer_fingerprint(tokenizer))[0]
 
 
 def test_synthetic_pretraining_updates_model_and_saves_checkpoint(tmp_path):
@@ -79,7 +80,7 @@ def test_synthetic_pretraining_updates_model_and_saves_checkpoint(tmp_path):
         device_name="cpu",
         precision="fp32",
         checkpoint_path=checkpoint,
-        authorization=make_authorization(dataset),
+        authorization=make_authorization(dataset, tmp_path),
     )
 
     assert report["training_stage"] == "base_pretraining"
@@ -96,7 +97,7 @@ def test_synthetic_pretraining_updates_model_and_saves_checkpoint(tmp_path):
     )
 
 
-def test_pretraining_rejects_missing_or_wrong_stage_authorization():
+def test_pretraining_rejects_missing_or_wrong_stage_authorization(tmp_path):
     dataset = make_dataset()
     with pytest.raises(PermissionError):
         pretrain_base_model(
@@ -107,13 +108,11 @@ def test_pretraining_rejects_missing_or_wrong_stage_authorization():
             device_name="cpu",
         )
 
-    wrong_stage = TrainingAuthorization(
-        stage="supervised_finetuning",
-        dataset_fingerprint=fingerprint_prepared_dataset(dataset),
-        approver="synthetic-test-only",
-        authorized_at=datetime.now(UTC).isoformat(),
-        evidence_reference="test://wrong-stage",
-    )
+    wrong_stage = make_approval(
+        tmp_path, dataset, "tokenizer_training",
+        {"vocabulary_size": 256, "minimum_pair_frequency": 2,
+         "tokenizer_format": "aviy-byte-bpe-v1", "normalization": "NFC"},
+    )[0]
     with pytest.raises(PermissionError):
         pretrain_base_model(
             make_model(),
@@ -125,7 +124,7 @@ def test_pretraining_rejects_missing_or_wrong_stage_authorization():
         )
 
 
-def test_pretraining_rejects_non_english_metadata():
+def test_pretraining_rejects_non_english_metadata(tmp_path):
     dataset = make_dataset(language="sw")
     with pytest.raises(ValueError, match="English metadata"):
         pretrain_base_model(
@@ -134,7 +133,7 @@ def test_pretraining_rejects_non_english_metadata():
             dataset,
             steps=1,
             device_name="cpu",
-            authorization=make_authorization(dataset),
+            authorization=make_authorization(dataset, tmp_path),
         )
 
 
@@ -142,7 +141,7 @@ def test_pretraining_checkpoint_resume_and_configuration_binding(tmp_path):
     dataset = make_dataset()
     tokenizer = ByteBPETokenizer()
     checkpoint = tmp_path / "resume.pt"
-    authorization = make_authorization(dataset)
+    authorization = make_authorization(dataset, tmp_path)
 
     first = pretrain_base_model(
         make_model(),
@@ -184,7 +183,7 @@ def test_pretraining_checkpoint_resume_and_configuration_binding(tmp_path):
             precision="fp32",
             checkpoint_path=checkpoint,
             resume_from_checkpoint=checkpoint,
-            authorization=authorization,
+            authorization=make_authorization(dataset, tmp_path, batch_size=3),
         )
 
 

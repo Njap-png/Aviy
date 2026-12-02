@@ -160,6 +160,26 @@ def test_refuses_to_overwrite_candidate_review_package(tmp_path):
         )
 
 
+def test_quarantines_candidate_without_a_stable_record_id(tmp_path):
+    storage, ingestion_id = _ingest(
+        tmp_path, [{"record_id": "", "text": ENGLISH, "language": "en"}]
+    )
+    result = prepare_ingestion_candidates(
+        ingestion_id,
+        ingestion_root=storage,
+        output_root=tmp_path / "reviews",
+    )
+    output = Path(result["output_directory"])
+    quarantined = [
+        json.loads(line)
+        for line in (output / "quarantined.jsonl").read_text().splitlines()
+    ]
+
+    assert result["counts"]["english_candidates"] == 0
+    assert result["counts"]["quarantined"] == 1
+    assert "missing_or_invalid_record_id" in quarantined[0]["issues"]
+
+
 def test_rejects_invalid_ingestion_id(tmp_path):
     with pytest.raises(ValueError, match="valid UUID"):
         prepare_ingestion_candidates(

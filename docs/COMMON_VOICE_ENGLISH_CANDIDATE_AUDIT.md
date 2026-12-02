@@ -1,6 +1,6 @@
 # Common Voice English Candidate: Automated Audit
 
-**Audit date:** 2026-11-30T10:14:33.469995+00:00
+**Audit date:** 2026-11-30T10:21:11.323215+00:00
 **Pinned revision:** `f14632113254ae3d562e0464f0e23721a273ba36`
 **Candidate:** `data/corpus_pilots/common_voice_en_cc0_f14632113254/full_candidate.jsonl`
 
