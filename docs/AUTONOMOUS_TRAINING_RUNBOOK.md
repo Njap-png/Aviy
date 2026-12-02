@@ -127,10 +127,16 @@ machine_authorization = autonomous_authority.issue(
 )
 ```
 
-Issuance fails closed unless source evidence, the live source registry,
-record-level provenance, objective content and privacy checks, corpus manifest,
-dataset fingerprint, and the stage's exact training configuration satisfy the
-signed policy. The signed receipt identifies `aviy-autonomous-engine`; it is
+Issuance fails closed unless source evidence, exactly one matching and
+already-approved live source-registry entry, record-level provenance,
+objective content and privacy checks, corpus manifest, dataset fingerprint,
+and the stage's exact training configuration satisfy the signed policy. The
+base-pretraining stage is hard-limited by code to verified public-domain
+material, independent of administrator-supplied license lists. Its registry
+entry must contain the jurisdiction-specific human-reviewed rights evidence
+required by the existing approval authority. A signature authenticates an
+attestation and artifact bytes; it does not establish the legal truth of the
+underlying claim. The signed receipt identifies `aviy-autonomous-engine`; it is
 not a human approval. The human approval route remains available for work that
 does not meet the machine policy.
 
