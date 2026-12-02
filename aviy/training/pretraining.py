@@ -201,7 +201,7 @@ def pretrain_base_model(
     scheduler_total_steps: int | None = None,
     scheduler_warmup_steps: int = 0,
     minimum_learning_rate_ratio: float = 0.0,
-    authorization: TrainingApprovalHandle | None = None,
+    authorization: object | None = None,
 ) -> dict[str, object]:
     """Train Aviy Base on an explicitly authorized prepared English dataset."""
     for name, value, minimum in (
@@ -234,7 +234,7 @@ def pretrain_base_model(
             raise ValueError("Prepared dataset contains an unknown split")
         if (
             getattr(record, "approved_for_training", False) is not True
-            and not is_training_authorization_handle(authorization)
+            and not machine_authorized
         ):
             raise PermissionError("Prepared dataset contains a non-approved record")
         language = getattr(record, "language", "")
