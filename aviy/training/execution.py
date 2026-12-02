@@ -601,7 +601,7 @@ class TrainingJobRegistry:
                 cursor = connection.execute(
                     """
                     UPDATE training_jobs
-                    SET checkpoint_digest = ?, checkpoint_step = ?,
+                    SET checkpoint_path = ?, checkpoint_digest = ?, checkpoint_step = ?,
                         checkpoint_contract_fingerprint = ?, updated_at = ?
                     WHERE job_id = ? AND state = 'checkpointing'
                       AND contract_fingerprint = ?
