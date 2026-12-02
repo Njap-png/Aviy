@@ -373,6 +373,22 @@ def test_registry_rejects_missing_required_source_metadata(
     assert "source_registry_metadata_incomplete" in decision.reasons
 
 
+def test_discovery_rejects_candidate_batches_above_hard_limit(
+    tmp_path, monkeypatch
+):
+    machine, _ledger, _evidence_key = _authority(tmp_path, monkeypatch)
+    discoverer = SimpleNamespace(discover=lambda: [{}] * 501)
+
+    with pytest.raises(ValueError, match="candidate limits"):
+        machine.discover_and_prepare(
+            (discoverer,),
+            evidence_collector=lambda _source: {},
+            stage="supervised_finetuning",
+            ingestion_root=tmp_path / "ingestion",
+            candidate_root=tmp_path / "candidates",
+        )
+
+
 def test_pending_registry_entry_cannot_be_machine_authorized(tmp_path, monkeypatch):
     machine, _ledger, evidence_key = _authority(tmp_path, monkeypatch)
     evidence = _evidence(evidence_key, machine.evidence_root)
