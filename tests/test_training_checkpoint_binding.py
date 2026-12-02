@@ -139,6 +139,35 @@ def test_governed_checkpoint_cannot_be_loaded_without_guard(
         load_checkpoint(checkpoint, model=target, optimizer=target_optimizer)
 
 
+def test_resume_rejects_paused_job_without_registered_checkpoint(
+    tmp_path: Path,
+) -> None:
+    registry = execution.TrainingJobRegistry(tmp_path / "missing-checkpoint.sqlite3")
+    contract = _contract("missing-checkpoint-job")
+    registry.register(contract)
+    registry.transition(
+        contract.job_id,
+        expected_state="authorized_not_started",
+        new_state="validating",
+    )
+    registry.transition(
+        contract.job_id, expected_state="validating", new_state="queued"
+    )
+    registry.transition(
+        contract.job_id, expected_state="queued", new_state="running"
+    )
+    registry.transition(
+        contract.job_id, expected_state="running", new_state="paused"
+    )
+
+    with pytest.raises(ValueError, match="no matching registered checkpoint"):
+        registry.verify_resume_checkpoint(
+            contract,
+            checkpoint_path=tmp_path / "does-not-exist.pt",
+            guard=_guard(contract),
+        )
+
+
 def test_registry_requires_authenticated_checkpoint_for_paused_job_resume(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
