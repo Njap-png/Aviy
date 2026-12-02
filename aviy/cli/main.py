@@ -141,6 +141,7 @@ def pretrain(
     from aviy.training.engine import write_training_report
     from aviy.training.initialization import load_random_initialization
     from aviy.training.pretraining import pretrain_base_model
+    from aviy.training.execution import TrainingJobRegistry
 
     try:
         records = read_jsonl(dataset)
@@ -180,6 +181,13 @@ def pretrain(
             load_random_initialization(model, initialization_path)
         tokenizer = ByteBPETokenizer.load(tokenizer_path)
 
+        job_registry = TrainingJobRegistry(
+            Path(
+                os.environ.get(
+                    "AVIY_TRAINING_JOB_DB", "data/aviy_training_jobs.sqlite3"
+                )
+            )
+        )
         result = pretrain_base_model(
             model,
             tokenizer,
@@ -193,6 +201,7 @@ def pretrain(
             checkpoint_path=checkpoint,
             authorization=authorization,
             resume_from_checkpoint=resume_from,
+            job_registry=job_registry,
         )
         write_training_report(result, report_path)
         typer.echo(json.dumps(result, indent=2, ensure_ascii=False))
