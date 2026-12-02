@@ -74,6 +74,28 @@ def _digest(value: object, field: str) -> str:
     return value
 
 
+def _require_unique_record_ids(records: object) -> None:
+    """Require stable, unique record identities before machine authorization."""
+    if not isinstance(records, (tuple, list)) or not records:
+        raise PermissionError("Machine authorization requires dataset records.")
+    seen: set[str] = set()
+    for record in records:
+        record_id = getattr(record, "record_id", None)
+        if (
+            not isinstance(record_id, str)
+            or not record_id
+            or record_id != record_id.strip()
+        ):
+            raise PermissionError(
+                "Machine authorization requires non-empty canonical record IDs."
+            )
+        if record_id in seen:
+            raise PermissionError(
+                "Machine authorization requires unique record IDs."
+            )
+        seen.add(record_id)
+
+
 def policy_signature(policy: Mapping[str, Any], key: str) -> str:
     """Administrative provisioning helper; keep the private key offline."""
     try:
@@ -612,6 +634,8 @@ class AutonomousTrainingAuthority:
             raise PermissionError(
                 "Base pretraining requires the existing human legal-review approval path."
             )
+        records = getattr(dataset, "records", None)
+        _require_unique_record_ids(records)
         if fingerprint_prepared_dataset(dataset) != authorization.authority._dataset_digest(
             authorization
         ):
@@ -709,6 +733,7 @@ class AutonomousTrainingAuthority:
         records = getattr(dataset, "records", None)
         if not isinstance(records, (tuple, list)) or not records:
             raise PermissionError("Machine authorization requires a non-empty prepared dataset.")
+        _require_unique_record_ids(records)
         if not any(getattr(record, "split", None) == "train" for record in records):
             raise PermissionError("Machine authorization requires a training split.")
         constraints = self._policy["stages"][stage]
@@ -889,6 +914,7 @@ class AutonomousTrainingAuthority:
         ):
             raise PermissionError("Machine issuance evidence or dataset does not satisfy policy.")
         records = getattr(dataset, "records", None)
+        _require_unique_record_ids(records)
         audit = getattr(dataset, "audit", None)
         constraints = self._policy["stages"][scope.stage]
         if (
