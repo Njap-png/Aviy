@@ -21,6 +21,7 @@ from aviy.training.checkpoints import (
     load_legacy_checkpoint,
     load_verified_checkpoint,
 )
+from aviy.training.execution import TrainingExecutionGuard
 from aviy.training.schedules import warmup_cosine_scheduler
 
 
@@ -305,6 +306,7 @@ def train_steps(
     scheduler_warmup_steps: int = 0,
     minimum_learning_rate_ratio: float = 0.0,
     checkpoint_metadata: dict[str, Any] | None = None,
+    execution_guard: TrainingExecutionGuard | None = None,
 ) -> dict[str, object]:
     if isinstance(steps, bool) or not isinstance(steps, int) or steps < 1:
         raise ValueError("steps must be a positive integer")
@@ -407,6 +409,8 @@ def train_steps(
     if resume_from_checkpoint is None:
         set_seed(seed)
     else:
+        if execution_guard is not None:
+            execution_guard.verify()
         restored = load_checkpoint(
             resume_from_checkpoint,
             model=model,
@@ -470,6 +474,8 @@ def train_steps(
         gradient_norm = nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         if not torch.isfinite(gradient_norm):
             raise FloatingPointError("Non-finite gradient norm")
+        if execution_guard is not None:
+            execution_guard.verify()
         scaler.step(optimizer)
         scaler.update()
         if scheduler is not None:
@@ -480,6 +486,8 @@ def train_steps(
     next_batch_position = (batch_position + steps) % len(batch_cache)
 
     if checkpoint_path is not None:
+        if execution_guard is not None:
+            execution_guard.verify()
         save_checkpoint(
             checkpoint_path,
             model=model,
