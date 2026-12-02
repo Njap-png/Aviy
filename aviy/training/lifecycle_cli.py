@@ -64,8 +64,6 @@ def pause_training_job(
     ),
 ) -> None:
     """Operator-pause a job only after confirming its process is no longer running."""
-    from aviy.training.execution import TrainingJobRecord
-
     if expected_state not in {"running", "checkpointing"}:
         typer.echo("Expected state must be running or checkpointing.", err=True)
         raise typer.Exit(code=2)
