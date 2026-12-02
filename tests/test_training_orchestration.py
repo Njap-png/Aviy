@@ -73,6 +73,7 @@ def _candidate_package(tmp_path: Path, source: dict[str, object], count: int = 2
             "pretraining_authorized": False,
             "training_started": False,
             "original_filename": "source.jsonl",
+            "input_format": "jsonl",
             "input_sha256": hashlib.sha256(original_bytes).hexdigest(),
             "normalized_records_sha256": hashlib.sha256(original_records_path.read_bytes()).hexdigest(),
         }),
