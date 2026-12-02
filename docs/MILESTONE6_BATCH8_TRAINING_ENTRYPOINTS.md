@@ -14,7 +14,7 @@ This batch does not launch training, approve any data, change source eligibility
 - Checkpoint creation in base pretraining and SFT moves the registered job through `running -> checkpointing -> running`, authenticates and registers the checkpoint digest/step/contract, and appends the operational event atomically with registry metadata.
 - Base pretraining supports periodic checkpointing through `checkpoint_interval`; the CLI default is 50 optimizer steps. The final step is checkpointed even when it is not an interval boundary.
 - Step count and checkpoint cadence are included in the pretraining configuration fingerprint. SFT epoch target is included in its training configuration fingerprint.
-- Explicit resume is available through `TrainingJobCoordinator.execute_resume`. It requires an existing paused job, the exact contract, a registered checkpoint digest and step, successful checkpoint authentication, and fresh live authorization before model/optimizer restoration. The digest is checked again at the actual checkpoint load.
+- Explicit resume is available through `TrainingJobCoordinator.execute_resume`. Caught Python-level interruptions preserve a registered recovery point as `paused`; interruptions without one fail closed. It requires an existing paused job, the exact contract, a registered checkpoint digest and step, successful checkpoint authentication, and fresh live authorization before model/optimizer restoration. The digest is checked again at the actual checkpoint load.
 - An operator can pause a job only by explicitly confirming that its process has stopped. The registry itself does not inspect process liveness.
 - The `aviy model jobs`, `aviy model stale`, and `aviy model pause-job` commands expose bounded inspection and explicit operator pause. They use the same `AVIY_TRAINING_JOB_DB` path as pretraining.
 
@@ -29,7 +29,7 @@ This batch does not launch training, approve any data, change source eligibility
 ## Safety boundaries
 
 - No automatic stale-job state changes, process-death inference, worker, scheduler, lease, heartbeat, retry, or automatic restart is introduced.
-- A process interruption that leaves a job in `running` or `checkpointing` requires an operator to establish that the process is stopped before using the pause command.
+- A caught Python-level interruption (such as Ctrl+C) is marked `paused` only when a checkpoint digest, step, and contract binding are already registered; without that recovery point it is marked `failed`. An OS kill, interpreter crash, or power loss cannot be caught and leaves the last persisted state for read-only assessment. For such jobs, an operator must independently establish that the process is stopped before using the pause command.
 - A checkpoint is not resumable merely because a file exists. It must be registered to the exact job contract and pass HMAC authentication, digest, step, and live-authorization checks.
 - Duplicate job IDs are rejected by SQLite. The deterministic contract-derived job IDs intentionally prevent an accidental second execution of the same stage/data/configuration.
 - The operational registry remains separate from the M3 signed governance ledger.
