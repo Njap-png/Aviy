@@ -7,10 +7,8 @@ import pytest
 
 from aviy.training import execution
 
-
 def _digest(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
-
 
 def test_job_contract_rejects_invalid_stage_and_fingerprints() -> None:
     with pytest.raises(ValueError, match="Unsupported training stage"):
@@ -20,7 +18,6 @@ def test_job_contract_rejects_invalid_stage_and_fingerprints() -> None:
 
     with pytest.raises(ValueError, match="SHA-256"):
         execution.TrainingJobContract("job-1", "supervised_finetuning", "bad", _digest("config"))
-
 
 def test_registry_registers_and_transitions_atomically(tmp_path) -> None:
     registry = execution.TrainingJobRegistry(tmp_path / "jobs.sqlite3")
@@ -50,7 +47,6 @@ def test_registry_registers_and_transitions_atomically(tmp_path) -> None:
     with pytest.raises(ValueError, match="already registered"):
         registry.register(contract)
 
-
 def test_registry_rejects_illegal_or_stale_transitions(tmp_path) -> None:
     registry = execution.TrainingJobRegistry(tmp_path / "jobs.sqlite3")
     registry.register(
@@ -71,7 +67,6 @@ def test_registry_rejects_illegal_or_stale_transitions(tmp_path) -> None:
         registry.transition(
             "job-2", expected_state="authorized_not_started", new_state="validating"
         )
-
 
 def test_failed_state_requires_a_reason(tmp_path) -> None:
     registry = execution.TrainingJobRegistry(tmp_path / "jobs.sqlite3")
@@ -96,7 +91,6 @@ def test_failed_state_requires_a_reason(tmp_path) -> None:
     )
     assert failed.state == "failed"
     assert failed.failure_reason == "authorization check failed"
-
 
 def test_execution_guard_rechecks_authorization_each_time(monkeypatch) -> None:
     calls = {"dataset": 0, "authorization": 0, "fingerprint": 0}
@@ -140,7 +134,6 @@ def test_execution_guard_rechecks_authorization_each_time(monkeypatch) -> None:
     assert guard.verify()["status"] == "valid"
     assert calls == {"dataset": 2, "authorization": 2, "fingerprint": 0}
 
-
 def test_execution_guard_rejects_changed_dataset(monkeypatch) -> None:
     monkeypatch.setattr(execution, "is_training_authorization_handle", lambda value: True)
     monkeypatch.setattr(execution, "fingerprint_prepared_dataset", lambda dataset: _digest("changed"))
@@ -165,8 +158,6 @@ def test_execution_guard_rejects_changed_dataset(monkeypatch) -> None:
             expected_scope=scope,
         )
 
-
-
 def _coordinator_guard(
     contract: execution.TrainingJobContract,
     *,
@@ -185,7 +176,6 @@ def _coordinator_guard(
             return {"status": "valid"}
 
     return cast(execution.TrainingExecutionGuard, GuardDouble()), calls
-
 
 def test_job_coordinator_executes_and_persists_completed_lifecycle(tmp_path) -> None:
     registry = execution.TrainingJobRegistry(tmp_path / "coordinator.sqlite3")
@@ -208,7 +198,6 @@ def test_job_coordinator_executes_and_persists_completed_lifecycle(tmp_path) -> 
     assert record.state == "completed"
     assert record.failure_reason is None
 
-
 def test_job_coordinator_records_operation_failure_without_leaking_message(
     tmp_path,
 ) -> None:
@@ -230,7 +219,6 @@ def test_job_coordinator_records_operation_failure_without_leaking_message(
     assert record.state == "failed"
     assert record.failure_reason == "RuntimeError: governed execution failed"
     assert "sensitive path" not in record.failure_reason
-
 
 def test_job_coordinator_fails_closed_before_running_when_authorization_revoked(
     tmp_path,
@@ -255,8 +243,6 @@ def test_job_coordinator_fails_closed_before_running_when_authorization_revoked(
     record = registry.get(contract.job_id)
     assert record is not None
     assert record.state == "failed"
-
-
 
 def test_job_coordinator_does_not_register_without_initial_authorization(
     tmp_path,
