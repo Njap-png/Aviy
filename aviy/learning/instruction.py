@@ -382,6 +382,9 @@ def train_supervised_finetuning(
     _validate_training_integer("batch_size", batch_size, 1)
     _validate_training_integer("seed", seed, 0)
 
+    if job_registry is not None and checkpoint_path is None:
+        raise ValueError("A registered SFT job requires a checkpoint path")
+
     if (
         isinstance(learning_rate, bool)
         or not isinstance(learning_rate, (int, float))
