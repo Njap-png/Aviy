@@ -241,12 +241,13 @@ def test_registry_requires_authenticated_checkpoint_for_paused_job_resume(
             contract, checkpoint_path=checkpoint, guard=revoked_guard
         )
 
-    tampered = tmp_path / "tampered.pt"
-    tampered.write_bytes(checkpoint.read_bytes() + b"tamper")
+    original_checkpoint_bytes = checkpoint.read_bytes()
+    checkpoint.write_bytes(original_checkpoint_bytes + b"tamper")
     with pytest.raises(PermissionError, match="authentication failed"):
         registry.verify_resume_checkpoint(
-            contract, checkpoint_path=tampered, guard=guard
+            contract, checkpoint_path=checkpoint, guard=guard
         )
+    checkpoint.write_bytes(original_checkpoint_bytes)
 
     payload = registry.verify_resume_checkpoint(
         contract, checkpoint_path=checkpoint, guard=guard
