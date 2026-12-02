@@ -255,8 +255,21 @@ def test_machine_authorization_rejects_missing_or_duplicate_record_ids(
     dataset = _dataset(stage="supervised_finetuning")
     records = list(dataset.records)
     records[0] = replace(records[0], record_id=first_record_id)
-    records[1] = replace(records[1], record_id=second_record_id)
-    invalid_dataset = replace(dataset, records=tuple(records))
+    if second_record_id == first_record_id:
+        # Use distinct text so prepare_dataset does not deduplicate the rows.
+        records.append(
+            replace(
+                records[0],
+                text=f"{records[0].text} A distinct second record.",
+                record_id=second_record_id,
+            )
+        )
+    invalid_dataset = prepare_dataset(
+        records,
+        allowed_licenses=["CC-BY-4.0"],
+        seed=7,
+        allow_unapproved_records=True,
+    )
 
     with pytest.raises(PermissionError, match="record IDs"):
         machine.issue(
