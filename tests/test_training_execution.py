@@ -645,7 +645,9 @@ def test_stale_job_assessment_is_read_only_and_classifies_recovery_paths(
     }
     assert after_states == before_states
     assert after_events == before_events
-    assert registry.get(terminal.job_id).state == "completed"
+    terminal_record = registry.get(terminal.job_id)
+    assert terminal_record is not None
+    assert terminal_record.state == "completed"
 
 
 def test_stale_job_assessment_rejects_naive_cutoff_and_invalid_limit(tmp_path) -> None:
