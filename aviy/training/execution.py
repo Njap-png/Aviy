@@ -10,7 +10,7 @@ import hashlib
 import json
 import sqlite3
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -596,7 +596,9 @@ class TrainingJobCoordinator:
             # Include Python-level interruption signals (for example,
             # KeyboardInterrupt) in best-effort lifecycle finalization. An OS
             # process kill or power loss cannot be caught here.
-            try:
+            # Preserve the original operation/interruption exception if
+            # registry finalization itself is unavailable or races.
+            with suppress(Exception):
                 record = self.registry.get(contract.job_id)
                 if (
                     record is not None
@@ -615,8 +617,4 @@ class TrainingJobCoordinator:
                         # paths, credentials, or other sensitive values.
                         failure_reason=reason,
                     )
-            except Exception:
-                # Preserve the original operation/interruption exception if
-                # registry finalization itself is unavailable or races.
-                pass
             raise
