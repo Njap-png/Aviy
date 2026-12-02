@@ -76,5 +76,7 @@ stage-ineligible registrations are quarantined. Base-pretraining policy is
 hard-limited in code to verified public-domain material, regardless of the
 administrator-supplied license list. Its registry entry must also contain the
 jurisdiction-specific human-reviewed rights evidence required by the existing
-approval authority.
+approval authority. Machine-issued authorizations are explicitly prohibited for
+base pretraining; that stage must use the existing human legal-review approval
+path, which is rechecked at the training and checkpoint-resume boundaries.
 No real-data training was performed as part of this implementation.
