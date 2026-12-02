@@ -368,6 +368,8 @@ def train_steps(
 ) -> dict[str, object]:
     if job_registry is not None and execution_guard is None:
         raise ValueError("A job registry requires a governed execution guard")
+    if job_registry is not None and checkpoint_path is None:
+        raise ValueError("A registered training job requires a checkpoint path")
     if checkpoint_interval is not None and (
         isinstance(checkpoint_interval, bool)
         or not isinstance(checkpoint_interval, int)
