@@ -31,6 +31,7 @@ from aviy.training.authorization import (
     TrainingApprovalScope,
     TrainingStage,
     fingerprint_prepared_dataset,
+    fingerprint_source_registry,
     training_configuration_fingerprint,
 )
 
@@ -87,6 +88,9 @@ def evidence_attestation_signature(
         "reference": evidence.get("reference"),
         "sha256": evidence.get("sha256"),
         "artifact_path": evidence.get("artifact_path"),
+        "jurisdiction": evidence.get("jurisdiction"),
+        "authority": evidence.get("authority"),
+        "legal_basis": evidence.get("legal_basis"),
     }
     return private_key.sign(_canonical(payload)).hex()
 
@@ -239,6 +243,14 @@ class AutonomousTrainingAuthority:
                 or constraints["max_text_bytes"] <= 0
             ):
                 raise PermissionError(f"Policy constraints for {stage} are incomplete.")
+        base_constraints = stages["base_pretraining"]
+        if (
+            base_constraints["allowed_licenses"] != ["public-domain"]
+            or base_constraints["allowed_rights_statuses"] != ["verified"]
+        ):
+            raise PermissionError(
+                "Base pretraining policy must permit only verified public-domain material."
+            )
         return policy, hashlib.sha256(raw).hexdigest()
 
     def _load_source_registry(self) -> tuple[dict[str, Any], str]:
@@ -383,7 +395,7 @@ class AutonomousTrainingAuthority:
             uri_valid = False
         if not uri_valid:
             reasons.append("source_uri_not_allowlisted")
-        reasons.extend(self._source_registry_conflicts(source))
+        reasons.extend(self._source_registry_conflicts(source, stage))
         constraints = self._policy["stages"][stage]
         if source.get("language") not in constraints["languages"]:
             reasons.append("source_language_not_permitted_or_missing")
@@ -404,12 +416,18 @@ class AutonomousTrainingAuthority:
             reasons.append("public_domain_basis_not_verified")
         if stage == "base_pretraining" and (
             source.get("license_id") != "public-domain"
+            or source.get("rights_status") != "verified"
             or source.get("public_domain_status") != "verified"
-            or not source.get("public_domain_jurisdiction")
-            or not source.get("public_domain_basis")
+            or source.get("public_domain_jurisdiction") != source.get("jurisdiction")
+            or not isinstance(source.get("public_domain_basis"), str)
+            or not source.get("public_domain_basis", "").strip()
         ):
             reasons.append("base_pretraining_requires_verified_public_domain")
         required = set(self._policy["required_evidence"])
+        if stage == "base_pretraining":
+            required.update({
+                "underlying_content_rights", "jurisdiction_legal_basis", "collection_scope"
+            })
         if not required.issubset(evidence):
             reasons.append("required_evidence_missing")
         for name in sorted(evidence):
@@ -446,9 +464,13 @@ class AutonomousTrainingAuthority:
                     or item.get("machine_verifiable") is not True
                     or item.get("source_id") != source_id
                     or item.get("revision") != source.get("revision")
+                    or item.get("jurisdiction") != source.get("public_domain_jurisdiction")
+                    or not isinstance(item.get("authority"), str)
+                    or not item.get("authority", "").strip()
+                    or not isinstance(item.get("legal_basis"), str)
+                    or not item.get("legal_basis", "").strip()
                     or not self._verify_evidence_signature(name, item)
                     or not self._verify_evidence_artifact(item)
-                    or not self._verify_evidence_signature(name, item)
                 ):
                     reasons.append(f"base_public_domain_evidence_missing:{name}")
         try:
@@ -478,23 +500,41 @@ class AutonomousTrainingAuthority:
         )
         return decision
 
-    def _source_registry_conflicts(self, source: Mapping[str, Any]) -> list[str]:
+    def _source_registry_conflicts(
+        self, source: Mapping[str, Any], stage: TrainingStage
+    ) -> list[str]:
         try:
             registry, _digest_value = self._load_source_registry()
         except PermissionError:
             return ["source_registry_missing_or_invalid"]
-        for registration in registry["sources"]:
-            if not isinstance(registration, dict):
-                return ["source_registry_entry_invalid"]
-            if registration.get("source_id") != source.get("source_id"):
-                continue
-            if any(
-                registration.get(field) != source.get(field)
-                for field in ("source_uri", "revision", "license_id")
-            ):
-                return ["source_registry_conflict"]
-            if registration.get("approval_status") in {"rejected", "blocked"}:
-                return ["source_registry_rejects_source"]
+        if any(not isinstance(item, dict) for item in registry["sources"]):
+            return ["source_registry_entry_invalid"]
+        matches = [
+            item for item in registry["sources"]
+            if item.get("source_id") == source.get("source_id")
+        ]
+        if not matches:
+            return ["source_registry_not_registered"]
+        if len(matches) != 1:
+            return ["source_registry_duplicate_entries"]
+        registration = matches[0]
+        if any(
+            registration.get(field) != source.get(field)
+            for field in ("source_uri", "revision", "license_id")
+        ):
+            return ["source_registry_conflict"]
+        if registration.get("approval_status") in {"rejected", "blocked"}:
+            return ["source_registry_rejects_source"]
+        if (
+            registration.get("approval_status") != "approved"
+            or registration.get("license_status") != "approved"
+            or registration.get("training_allowed") is not True
+        ):
+            return ["source_registry_not_approved_for_training"]
+        try:
+            fingerprint_source_registry(self.source_registry, stage)
+        except PermissionError:
+            return ["source_registry_not_approved_for_stage"]
         return []
 
     def _verify_evidence_signature(self, evidence_type: str, item: Mapping[str, Any]) -> bool:
@@ -506,6 +546,9 @@ class AutonomousTrainingAuthority:
             "reference": item.get("reference"),
             "sha256": item.get("sha256"),
             "artifact_path": item.get("artifact_path"),
+            "jurisdiction": item.get("jurisdiction"),
+            "authority": item.get("authority"),
+            "legal_basis": item.get("legal_basis"),
         }
         try:
             self._evidence_key.verify(
