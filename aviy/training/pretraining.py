@@ -61,9 +61,11 @@ def pretraining_training_configuration(
     scheduler_total_steps: int | None,
     scheduler_warmup_steps: int,
     minimum_learning_rate_ratio: float,
+    steps: int | None = None,
 ) -> dict[str, object]:
     return {
         "model_config": vars(model.config).copy(),
+        "steps": steps,
         "tokenizer_vocabulary_size": tokenizer.vocabulary_size,
         "batch_size": batch_size,
         "context_length": model.config.context_length,
@@ -271,6 +273,7 @@ def pretrain_base_model(
         scheduler_total_steps=scheduler_total_steps,
         scheduler_warmup_steps=scheduler_warmup_steps,
         minimum_learning_rate_ratio=minimum_learning_rate_ratio,
+        steps=steps,
     )
     expected_scope = build_training_scope(
         authorization,
