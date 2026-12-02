@@ -153,6 +153,72 @@ def _verify_candidate_report(
     return report, candidate_path, report_digest
 
 
+def _verify_ingestion_origin(
+    report: Mapping[str, Any],
+    candidates: list[dict[str, Any]],
+    *,
+    source: Mapping[str, Any],
+    ingestion_root: str | Path,
+) -> None:
+    """Bind candidate records back to the immutable local ingestion artifacts."""
+    ingestion_id = report.get("ingestion_id")
+    root = Path(ingestion_root).expanduser().resolve(strict=True)
+    run_dir = (root / "runs" / str(ingestion_id)).resolve(strict=True)
+    if not run_dir.is_relative_to(root) or run_dir.parent != (root / "runs").resolve():
+        raise PermissionError("Ingestion run escapes the configured ingestion root.")
+    records_path = (run_dir / "input" / "normalized_records.jsonl").resolve(strict=True)
+    metadata_path = (run_dir / "input" / "source_metadata.json").resolve(strict=True)
+    if not records_path.is_relative_to(run_dir) or not metadata_path.is_relative_to(run_dir):
+        raise PermissionError("Ingestion input escapes its run directory.")
+    if (
+        _sha256_bytes(records_path.read_bytes()) != report.get("input_records_sha256")
+        or _sha256_bytes(metadata_path.read_bytes()) != report.get("source_metadata_sha256")
+    ):
+        raise PermissionError("Original ingestion inputs no longer match candidate provenance.")
+    metadata = _read_json(metadata_path, "Original ingestion source metadata")
+    for field, expected in (
+        ("source_id", source.get("source_id")),
+        ("source_uri", source.get("source_uri")),
+        ("revision", source.get("revision")),
+        ("license_id", source.get("license_id")),
+    ):
+        if metadata.get(field) != expected:
+            raise PermissionError("Original ingestion metadata conflicts with verified source.")
+    originals: dict[str, str] = {}
+    try:
+        with records_path.open("r", encoding="utf-8-sig") as stream:
+            for line_number, line in enumerate(stream, start=1):
+                if not line.strip():
+                    continue
+                item = json.loads(line)
+                if not isinstance(item, dict):
+                    raise PermissionError("Original ingestion record is not an object.")
+                record_id = item.get("record_id")
+                text = item.get("text")
+                if (
+                    not isinstance(record_id, str)
+                    or not record_id
+                    or record_id != record_id.strip()
+                    or record_id in originals
+                    or not isinstance(text, str)
+                ):
+                    raise PermissionError(
+                        f"Original ingestion record identity/content is invalid at line {line_number}."
+                    )
+                originals[record_id] = " ".join(text.split())
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
+        raise PermissionError("Original ingestion records are missing or invalid.") from exc
+    for candidate in candidates:
+        record_id = candidate.get("record_id")
+        text = candidate.get("text")
+        if (
+            not isinstance(record_id, str)
+            or record_id not in originals
+            or text != originals[record_id]
+        ):
+            raise PermissionError("Candidate record does not match its original ingested record.")
+
+
 def _to_dataset_records(
     candidates: list[dict[str, Any]],
     *,
@@ -246,6 +312,7 @@ def prepare_governed_training_package(
     tokenizer_fingerprint: str | None,
     training_configuration: dict[str, Any],
     output_root: str | Path,
+    ingestion_root: str | Path = "data/ingestion",
     seed: int = 42,
     expires_in_seconds: int = 3600,
 ) -> GovernedTrainingPackage:
@@ -274,6 +341,9 @@ def prepare_governed_training_package(
     report, candidate_path, report_digest = _verify_candidate_report(package_root, source)
     stage_policy = authority._policy["stages"][stage]
     candidates = _load_candidates(candidate_path)
+    _verify_ingestion_origin(
+        report, candidates, source=source, ingestion_root=ingestion_root
+    )
     counts = report.get("counts")
     if not isinstance(counts, dict) or counts.get("english_candidates") != len(candidates):
         raise PermissionError("Candidate package record count does not match its report.")
