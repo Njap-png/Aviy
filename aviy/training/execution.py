@@ -895,17 +895,17 @@ class TrainingJobCoordinator:
         """
         contract = guard.contract
         guard.verify()
-        payload = self.registry.verify_resume_checkpoint(
-            contract,
-            checkpoint_path=checkpoint_path,
-            guard=guard,
-        )
-        record = self.registry.get(contract.job_id)
-        if record is None or record.checkpoint_digest is None:
-            raise RuntimeError("Resume reservation lost its checkpoint registration")
-        if payload.get("step") != record.checkpoint_step:
-            raise ValueError("Verified resume checkpoint progress changed")
         try:
+            payload = self.registry.verify_resume_checkpoint(
+                contract,
+                checkpoint_path=checkpoint_path,
+                guard=guard,
+            )
+            record = self.registry.get(contract.job_id)
+            if record is None or record.checkpoint_digest is None:
+                raise RuntimeError("Resume reservation lost its checkpoint registration")
+            if payload.get("step") != record.checkpoint_step:
+                raise ValueError("Verified resume checkpoint progress changed")
             self.registry.transition(
                 contract.job_id,
                 expected_state="validating",
