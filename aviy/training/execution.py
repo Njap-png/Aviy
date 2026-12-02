@@ -16,7 +16,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, TypeVar
 
-from aviy.training.checkpoints import load_verified_checkpoint, verify_checkpoint
 from aviy.training.authorization import (
     TrainingApprovalScope,
     TrainingStage,
@@ -27,6 +26,7 @@ from aviy.training.authorization import (
     training_configuration_fingerprint,
     validate_training_dataset,
 )
+from aviy.training.checkpoints import load_verified_checkpoint, verify_checkpoint
 
 TrainingJobState = Literal[
     "authorized_not_started",
