@@ -422,6 +422,33 @@ class TrainingJobRegistry:
         if payload.get("step") != record.checkpoint_step:
             raise ValueError("Checkpoint progress does not match the paused job")
         guard.verify()
+        # Atomically reserve this paused job for one recovery attempt. A
+        # concurrent resume cannot validate the same checkpoint twice.
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                cursor = connection.execute(
+                    """
+                    UPDATE training_jobs
+                    SET state = 'validating', updated_at = ?
+                    WHERE job_id = ? AND state = 'paused'
+                      AND contract_fingerprint = ?
+                      AND checkpoint_digest = ? AND checkpoint_step = ?
+                    """,
+                    (
+                        _utc_now(),
+                        contract.job_id,
+                        contract.fingerprint,
+                        actual_digest,
+                        record.checkpoint_step,
+                    ),
+                )
+                if cursor.rowcount != 1:
+                    raise ValueError("Paused job state changed during resume validation")
+                connection.commit()
+            except Exception:
+                connection.rollback()
+                raise
         return payload
 
     def transition(
