@@ -221,6 +221,7 @@ def _verify_ingestion_origin(
     if source_digest != ingestion_report.get("input_sha256"):
         raise PermissionError("Original downloaded source bytes no longer match ingestion.")
 
+    authority_policy_hosts = set(authority._policy["allowed_download_hosts"])
     provenance_path = (run_dir / "url_retrieval_provenance.json").resolve()
     provenance_present = report.get("url_retrieval_provenance_present")
     source_uri = source.get("source_uri")
@@ -266,7 +267,6 @@ def _verify_ingestion_origin(
     ):
         raise PermissionError("Candidate package URL provenance state is inconsistent.")
 
-    authority_policy_hosts = set(authority._policy["allowed_download_hosts"])
     metadata = _read_json(metadata_path, "Original ingestion source metadata")
     for field, expected in (
         ("source_id", source.get("source_id")),
