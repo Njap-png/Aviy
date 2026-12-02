@@ -38,10 +38,11 @@ This batch does not launch training, approve any data, change source eligibility
 ## Acceptance criteria
 
 - [ ] Tokenizer, base-pretraining, and SFT execution paths are connected to the optional coordinator/registry.
-- [ ] Training engine periodically checkpoints and registers each checkpoint before returning to the running state.
+- [ ] Training engine periodically writes immutable step-specific artifacts and registers each path/digest/step/contract before returning to the running state.
 - [ ] Explicit operator pause requires a positive process-stopped assertion and an expected-state update.
-- [ ] Resume reserves a paused job once, verifies exact checkpoint identity and digest, rechecks authorization, and only then restores state.
-- [ ] Duplicate execution, concurrent resume, revocation, tampering, and interrupted checkpoint registration are covered by regression tests.
+- [ ] Resume reserves a paused job once, verifies the exact registered artifact path, checkpoint identity and digest, rechecks authorization, and only then restores state.
+- [ ] A caught Python-level interruption preserves a paused recovery point only when a complete checkpoint registration exists; otherwise it fails closed.
+- [ ] Duplicate execution, concurrent resume, revocation, tampering, path substitution, caught interruption, and interrupted checkpoint registration are covered by regression tests.
 - [ ] CLI job inspection, stale assessment, and explicit pause commands are covered by tests.
 - [ ] Full Windows pytest suite, Ruff, and Pyright pass.
 - [ ] Dedicated Windows verification checkout is clean and synchronized to the final Batch 8 commit.
