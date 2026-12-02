@@ -336,7 +336,11 @@ class TrainingJobRegistry:
 
     def list_jobs(self, *, limit: int = 100) -> tuple[TrainingJobRecord, ...]:
         """Return a bounded, deterministic snapshot of recently updated jobs."""
-        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
+        if (
+            isinstance(limit, bool)
+            or not isinstance(limit, int)
+            or not 1 <= limit <= 1000
+        ):
             raise ValueError("limit must be an integer between 1 and 1000")
         with self._connect() as connection:
             rows = connection.execute(
