@@ -127,6 +127,9 @@ def _verify_candidate_report(
     gates = report.get("approval_gates")
     if not isinstance(gates, dict) or any(
         (
+            gates.get("public_domain_status") != "UNVERIFIED",
+            gates.get("underlying_content_rights") != "PENDING_LEGAL_VERIFICATION",
+            gates.get("jurisdiction_legal_signoff") != "PENDING",
             gates.get("source_registry_approval") is not False,
             gates.get("tokenizer_training_authorized") is not False,
             gates.get("pretraining_authorized") is not False,
@@ -288,6 +291,7 @@ def _verify_ingestion_origin(
                     or item.get("source_revision") != source.get("revision")
                     or item.get("license_id") != source.get("license_id")
                     or item.get("language") != source.get("language")
+                    or item.get("script") != "Latn"
                 ):
                     raise PermissionError(
                         f"Original ingestion record provenance/content is invalid at line {line_number}."
@@ -314,6 +318,8 @@ def _verify_ingestion_origin(
         ):
             if candidate.get(candidate_field) != item.get(original_field):
                 raise PermissionError("Candidate record provenance changed after ingestion.")
+        if candidate.get("script") != "Latn":
+            raise PermissionError("Candidate record script is not approved English Latin script.")
 
 
 def _to_dataset_records(
