@@ -181,11 +181,6 @@ def test_registry_requires_authenticated_checkpoint_for_paused_job_resume(
     registry.transition(
         contract.job_id, expected_state="checkpointing", new_state="paused"
     )
-    payload = registry.verify_resume_checkpoint(
-        contract, checkpoint_path=checkpoint, guard=guard
-    )
-    assert payload["step"] == 11
-
     changed_contract = execution.TrainingJobContract(
         contract.job_id,
         contract.stage,
@@ -195,7 +190,9 @@ def test_registry_requires_authenticated_checkpoint_for_paused_job_resume(
     )
     with pytest.raises(ValueError, match="no matching registered checkpoint"):
         registry.verify_resume_checkpoint(
-            changed_contract, checkpoint_path=checkpoint, guard=_guard(changed_contract)
+            changed_contract,
+            checkpoint_path=checkpoint,
+            guard=_guard(changed_contract),
         )
 
     revoked_guard = _guard(contract, revoked=True)
@@ -210,3 +207,11 @@ def test_registry_requires_authenticated_checkpoint_for_paused_job_resume(
         registry.verify_resume_checkpoint(
             contract, checkpoint_path=tampered, guard=guard
         )
+
+    payload = registry.verify_resume_checkpoint(
+        contract, checkpoint_path=checkpoint, guard=guard
+    )
+    assert payload["step"] == 11
+    resumed_record = registry.get(contract.job_id)
+    assert resumed_record is not None
+    assert resumed_record.state == "validating"
