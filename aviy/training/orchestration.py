@@ -16,6 +16,7 @@ import uuid
 from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Any, Mapping
+from urllib.parse import urlsplit
 
 from aviy.data.pipeline import (
     DatasetAudit,
@@ -165,6 +166,7 @@ def _verify_ingestion_origin(
     *,
     source: Mapping[str, Any],
     ingestion_root: str | Path,
+    authority: AutonomousTrainingAuthority,
 ) -> None:
     """Bind candidate records to the local ingestion artifacts and provenance."""
     ingestion_id = report.get("ingestion_id")
@@ -221,15 +223,35 @@ def _verify_ingestion_origin(
 
     provenance_path = (run_dir / "url_retrieval_provenance.json").resolve()
     provenance_present = report.get("url_retrieval_provenance_present")
+    source_uri = source.get("source_uri")
+    try:
+        source_scheme = urlsplit(source_uri).scheme if isinstance(source_uri, str) else ""
+    except ValueError:
+        source_scheme = ""
+    if source_scheme in {"http", "https"} and provenance_present is not True:
+        raise PermissionError("Remote source ingestion requires URL retrieval provenance.")
     if provenance_present is True:
         if not provenance_path.is_file() or not provenance_path.is_relative_to(run_dir):
             raise PermissionError("URL retrieval provenance is missing or outside the run.")
         provenance = _read_json(provenance_path, "URL retrieval provenance")
+        try:
+            final_url = urlsplit(provenance.get("final_url", ""))
+            final_host = final_url.hostname.casefold() if final_url.hostname else ""
+            original_url = urlsplit(provenance.get("original_url", ""))
+        except (AttributeError, ValueError):
+            final_host = ""
+            original_url = None
         if (
             provenance != report.get("url_retrieval_provenance")
+            or provenance.get("schema_version") != "1.0"
             or provenance.get("sha256") != source_digest
             or provenance.get("bytes") != len(source_bytes)
-            or provenance.get("original_url") != source.get("source_uri")
+            or provenance.get("original_url") != source_uri
+            or original_url is None
+            or original_url.scheme not in {"http", "https"}
+            or not final_host
+            or final_host not in authority_policy_hosts
+            or provenance.get("allowed_hosts") != sorted(authority_policy_hosts)
             or provenance.get("legal_rights_independently_verified") is not False
             or provenance.get("records_approved_for_training") is not False
             or provenance.get("tokenizer_training_authorized") is not False
@@ -237,9 +259,14 @@ def _verify_ingestion_origin(
             or provenance.get("training_started") is not False
         ):
             raise PermissionError("URL retrieval provenance does not match original source bytes.")
-    elif provenance_present is not False or report.get("url_retrieval_provenance") is not None:
+    elif (
+        provenance_present is not False
+        or report.get("url_retrieval_provenance") is not None
+        or provenance_path.exists()
+    ):
         raise PermissionError("Candidate package URL provenance state is inconsistent.")
 
+    authority_policy_hosts = set(authority._policy["allowed_download_hosts"])
     metadata = _read_json(metadata_path, "Original ingestion source metadata")
     for field, expected in (
         ("source_id", source.get("source_id")),
@@ -580,7 +607,8 @@ def prepare_governed_training_package(
     stage_policy = authority._policy["stages"][stage]
     candidates = _load_candidates(candidate_path)
     _verify_ingestion_origin(
-        report, candidates, source=source, ingestion_root=ingestion_root
+        report, candidates, source=source, ingestion_root=ingestion_root,
+        authority=authority,
     )
     counts = report.get("counts")
     if not isinstance(counts, dict) or counts.get("english_candidates") != len(candidates):
