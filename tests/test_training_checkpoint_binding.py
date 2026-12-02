@@ -389,3 +389,46 @@ def test_coordinator_and_training_engine_record_checkpoint_lifecycle(
     events = registry.list_events(contract.job_id)
     assert any(event.to_state == "checkpointing" for event in events)
     assert sum(event.event_type == "checkpoint_recorded" for event in events) == 3
+
+
+
+def test_checkpoint_registration_failure_fails_job_without_accepting_checkpoint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AVIY_CHECKPOINT_SIGNING_KEY", "78" * 32)
+    registry = execution.TrainingJobRegistry(tmp_path / "failed-checkpoint.sqlite3")
+    contract = _contract("failed-checkpoint-job")
+    guard = _guard(contract)
+    model = nn.Sequential(nn.Embedding(8, 4), nn.Linear(4, 8))
+    batch = (
+        torch.tensor([[1, 2]], dtype=torch.long),
+        torch.tensor([[2, 3]], dtype=torch.long),
+    )
+    checkpoint = tmp_path / "unregistered-checkpoint.pt"
+
+    def fail_registration(*args, **kwargs):
+        raise OSError("simulated registry failure")
+
+    monkeypatch.setattr(registry, "record_checkpoint", fail_registration)
+    with pytest.raises(OSError, match="simulated registry failure"):
+        execution.TrainingJobCoordinator(registry).execute(
+            guard,
+            lambda: train_steps(
+                model,
+                [batch],
+                steps=1,
+                learning_rate=0.001,
+                device_name="cpu",
+                precision="fp32",
+                checkpoint_path=checkpoint,
+                execution_guard=guard,
+                job_registry=registry,
+            ),
+        )
+
+    record = registry.get(contract.job_id)
+    assert record is not None
+    assert record.state == "failed"
+    assert record.checkpoint_digest is None
+    assert record.failure_reason == "OSError: governed execution failed"
+    assert checkpoint.exists()
