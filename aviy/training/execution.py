@@ -41,6 +41,12 @@ TrainingJobState = Literal[
     "cancelled",
 ]
 
+TrainingJobRecoveryStatus = Literal[
+    "paused_checkpoint_requires_verification",
+    "paused_checkpoint_missing",
+    "operator_review_required",
+]
+
 TERMINAL_STATES = frozenset({"completed", "failed", "cancelled"})
 _ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
     "authorized_not_started": frozenset({"validating", "cancelled"}),
@@ -247,6 +253,20 @@ class TrainingJobEvent:
     checkpoint_step: int | None = None
 
 
+@dataclass(frozen=True)
+class TrainingJobRecoveryAssessment:
+    """Read-only stale-job assessment; it never proves process termination."""
+
+    job_id: str
+    state: TrainingJobState
+    updated_at: str
+    stale_before: str
+    latest_event_type: str | None
+    latest_event_at: str | None
+    checkpoint_registered: bool
+    recovery_status: TrainingJobRecoveryStatus
+
+
 class TrainingJobRegistry:
     """SQLite-backed lifecycle registry with atomic transitions and duplicate protection."""
 
@@ -432,6 +452,80 @@ class TrainingJobRegistry:
                 (limit,),
             ).fetchall()
         return tuple(self._record(row) for row in rows)
+
+    def list_stale_job_assessments(
+        self, *, stale_before: datetime, limit: int = 100
+    ) -> tuple[TrainingJobRecoveryAssessment, ...]:
+        """List old non-terminal jobs for review without inferring process death.
+
+        The cutoff is an operator-supplied age threshold, not a liveness signal.
+        This method is read-only: it does not alter jobs, events, checkpoints,
+        or authorization state.
+        """
+        if (
+            not isinstance(stale_before, datetime)
+            or stale_before.tzinfo is None
+            or stale_before.utcoffset() is None
+        ):
+            raise ValueError("stale_before must be a timezone-aware datetime")
+        if (
+            isinstance(limit, bool)
+            or not isinstance(limit, int)
+            or not 1 <= limit <= 1000
+        ):
+            raise ValueError("limit must be an integer between 1 and 1000")
+        cutoff = stale_before.astimezone(UTC).isoformat(timespec="microseconds")
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT j.*,
+                       e.event_type AS latest_event_type,
+                       e.occurred_at AS latest_event_at
+                FROM training_jobs AS j
+                LEFT JOIN training_job_events AS e
+                  ON e.event_id = (
+                      SELECT MAX(event_id)
+                      FROM training_job_events
+                      WHERE job_id = j.job_id
+                  )
+                WHERE j.state NOT IN ('completed', 'failed', 'cancelled')
+                  AND j.updated_at < ?
+                ORDER BY j.updated_at ASC, j.job_id ASC
+                LIMIT ?
+                """,
+                (cutoff, limit),
+            ).fetchall()
+
+        assessments: list[TrainingJobRecoveryAssessment] = []
+        for row in rows:
+            checkpoint_registered = (
+                row["checkpoint_digest"] is not None
+                and row["checkpoint_step"] is not None
+                and row["checkpoint_contract_fingerprint"]
+                == row["contract_fingerprint"]
+            )
+            state = row["state"]
+            if state == "paused" and checkpoint_registered:
+                recovery_status: TrainingJobRecoveryStatus = (
+                    "paused_checkpoint_requires_verification"
+                )
+            elif state == "paused":
+                recovery_status = "paused_checkpoint_missing"
+            else:
+                recovery_status = "operator_review_required"
+            assessments.append(
+                TrainingJobRecoveryAssessment(
+                    job_id=row["job_id"],
+                    state=state,
+                    updated_at=row["updated_at"],
+                    stale_before=cutoff,
+                    latest_event_type=row["latest_event_type"],
+                    latest_event_at=row["latest_event_at"],
+                    checkpoint_registered=checkpoint_registered,
+                    recovery_status=recovery_status,
+                )
+            )
+        return tuple(assessments)
 
     def list_events(
         self, job_id: str, *, limit: int = 100
