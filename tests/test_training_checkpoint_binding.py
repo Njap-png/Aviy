@@ -368,23 +368,24 @@ def test_coordinator_and_training_engine_record_checkpoint_lifecycle(
         lambda: train_steps(
             model,
             [batch],
-            steps=1,
+            steps=3,
             learning_rate=0.001,
             device_name="cpu",
             precision="fp32",
             checkpoint_path=checkpoint,
+            checkpoint_interval=1,
             execution_guard=guard,
             job_registry=registry,
         ),
     )
 
     record = registry.get(contract.job_id)
-    assert report["global_step"] == 1
+    assert report["global_step"] == 3
     assert record is not None
     assert record.state == "completed"
     assert record.checkpoint_digest is not None
-    assert record.checkpoint_step == 1
+    assert record.checkpoint_step == 3
     assert record.checkpoint_contract_fingerprint == contract.fingerprint
     events = registry.list_events(contract.job_id)
     assert any(event.to_state == "checkpointing" for event in events)
-    assert any(event.event_type == "checkpoint_recorded" for event in events)
+    assert sum(event.event_type == "checkpoint_recorded" for event in events) == 3
