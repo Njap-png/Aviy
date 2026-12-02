@@ -69,7 +69,7 @@ def _canonical_digest(value: object) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
-def _checkpoint_binding(contract: "TrainingJobContract") -> dict[str, Any]:
+def _checkpoint_binding(contract: TrainingJobContract) -> dict[str, Any]:
     """Return the reserved, exact job identity embedded in governed checkpoints."""
     return {
         "job_id": contract.job_id,
