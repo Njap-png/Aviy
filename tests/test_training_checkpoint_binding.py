@@ -385,6 +385,9 @@ def test_coordinator_and_training_engine_record_checkpoint_lifecycle(
     assert record.state == "completed"
     assert record.checkpoint_digest is not None
     assert record.checkpoint_step == 3
+    assert record.checkpoint_path is not None
+    assert Path(record.checkpoint_path).exists()
+    assert Path(record.checkpoint_path) != checkpoint
     assert record.checkpoint_contract_fingerprint == contract.fingerprint
     events = registry.list_events(contract.job_id)
     assert any(event.to_state == "checkpointing" for event in events)
@@ -431,7 +434,7 @@ def test_checkpoint_registration_failure_fails_job_without_accepting_checkpoint(
     assert record.state == "failed"
     assert record.checkpoint_digest is None
     assert record.failure_reason == "OSError: governed execution failed"
-    assert checkpoint.exists()
+    assert list(tmp_path.glob("unregistered-checkpoint.step-*.pt"))
 
 
 
