@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from typing import cast
 
 import pytest
@@ -356,3 +357,177 @@ def test_job_coordinator_preserves_original_error_if_registry_finalization_fails
     record = registry.get(contract.job_id)
     assert record is not None
     assert record.state == "running"
+
+
+
+def test_registry_events_track_registration_and_successful_transitions_atomically(
+    tmp_path,
+) -> None:
+    registry = execution.TrainingJobRegistry(tmp_path / "job-events.sqlite3")
+    contract = execution.TrainingJobContract(
+        "event-job", "tokenizer_training", _digest("data"), _digest("config")
+    )
+
+    registry.register(contract)
+    registry.transition(
+        contract.job_id,
+        expected_state="authorized_not_started",
+        new_state="validating",
+    )
+    with pytest.raises(ValueError, match="missing or its state changed"):
+        registry.transition(
+            contract.job_id,
+            expected_state="authorized_not_started",
+            new_state="queued",
+        )
+    registry.transition(
+        contract.job_id, expected_state="validating", new_state="queued"
+    )
+
+    events = registry.list_events(contract.job_id)
+    assert [event.event_type for event in events] == [
+        "job_registered",
+        "state_transition",
+        "state_transition",
+    ]
+    assert [(event.from_state, event.to_state) for event in events] == [
+        (None, "authorized_not_started"),
+        ("authorized_not_started", "validating"),
+        ("validating", "queued"),
+    ]
+    assert [event.event_id for event in events] == sorted(
+        event.event_id for event in events
+    )
+    assert registry.list_events(contract.job_id, limit=2) == events[:2]
+
+
+@pytest.mark.parametrize("limit", [0, -1, 1001, True, 1.5])
+def test_registry_list_events_rejects_invalid_limits(tmp_path, limit) -> None:
+    registry = execution.TrainingJobRegistry(tmp_path / "invalid-event-limit.sqlite3")
+    with pytest.raises(ValueError, match="between 1 and 1000"):
+        registry.list_events("job-id", limit=limit)
+
+
+def test_registry_list_events_rejects_empty_job_id(tmp_path) -> None:
+    registry = execution.TrainingJobRegistry(tmp_path / "empty-event-job.sqlite3")
+    with pytest.raises(ValueError, match="job_id must be a non-empty string"):
+        registry.list_events(" ")
+
+
+def test_concurrent_state_transition_creates_exactly_one_event(tmp_path) -> None:
+    registry = execution.TrainingJobRegistry(tmp_path / "concurrent-events.sqlite3")
+    contract = execution.TrainingJobContract(
+        "concurrent-event-job",
+        "tokenizer_training",
+        _digest("data"),
+        _digest("config"),
+    )
+    registry.register(contract)
+
+    def transition() -> str:
+        try:
+            registry.transition(
+                contract.job_id,
+                expected_state="authorized_not_started",
+                new_state="validating",
+            )
+            return "committed"
+        except ValueError:
+            return "stale"
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        outcomes = list(executor.map(lambda _: transition(), range(2)))
+
+    assert sorted(outcomes) == ["committed", "stale"]
+    events = registry.list_events(contract.job_id)
+    assert len(events) == 2
+    assert events[-1].from_state == "authorized_not_started"
+    assert events[-1].to_state == "validating"
+
+
+def test_transition_and_event_roll_back_together_when_event_insert_fails(
+    tmp_path, monkeypatch
+) -> None:
+    registry = execution.TrainingJobRegistry(tmp_path / "event-rollback.sqlite3")
+    contract = execution.TrainingJobContract(
+        "event-rollback-job",
+        "tokenizer_training",
+        _digest("data"),
+        _digest("config"),
+    )
+    registry.register(contract)
+    original_events = registry.list_events(contract.job_id)
+
+    def fail_event_insert(*args, **kwargs) -> None:
+        raise sqlite3.OperationalError("simulated event storage failure")
+
+    monkeypatch.setattr(registry, "_insert_event", fail_event_insert)
+    with pytest.raises(sqlite3.OperationalError, match="simulated event storage failure"):
+        registry.transition(
+            contract.job_id,
+            expected_state="authorized_not_started",
+            new_state="validating",
+        )
+
+    record = registry.get(contract.job_id)
+    assert record is not None
+    assert record.state == "authorized_not_started"
+    assert registry.list_events(contract.job_id) == original_events
+
+
+def test_legacy_registry_migration_does_not_invent_historical_events(tmp_path) -> None:
+    database = tmp_path / "legacy-jobs.sqlite3"
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            """
+            CREATE TABLE training_jobs (
+                job_id TEXT PRIMARY KEY,
+                stage TEXT NOT NULL,
+                dataset_fingerprint TEXT NOT NULL,
+                training_configuration_fingerprint TEXT NOT NULL,
+                tokenizer_fingerprint TEXT,
+                contract_fingerprint TEXT NOT NULL,
+                state TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                failure_reason TEXT,
+                checkpoint_digest TEXT,
+                checkpoint_step INTEGER,
+                checkpoint_contract_fingerprint TEXT
+            )
+            """
+        )
+        connection.execute(
+            """
+            INSERT INTO training_jobs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                "legacy-job",
+                "tokenizer_training",
+                _digest("data"),
+                _digest("config"),
+                None,
+                _digest("contract"),
+                "paused",
+                "2026-01-01T00:00:00+00:00",
+                "2026-01-01T00:00:00+00:00",
+                None,
+                None,
+                None,
+                None,
+            ),
+        )
+
+    registry = execution.TrainingJobRegistry(database)
+    legacy = registry.get("legacy-job")
+    assert legacy is not None
+    assert legacy.state == "paused"
+    assert registry.list_events("legacy-job") == ()
+
+    new_contract = execution.TrainingJobContract(
+        "new-job", "tokenizer_training", _digest("data"), _digest("config")
+    )
+    registry.register(new_contract)
+    assert [event.event_type for event in registry.list_events("new-job")] == [
+        "job_registered"
+    ]
