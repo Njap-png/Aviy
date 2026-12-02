@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import secrets
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -236,6 +237,41 @@ def test_signed_policy_can_issue_machine_authorization_without_human_approval(
     assert events.count("machine_decision") == 5
     assert events.count("machine_issued") == 1
     assert events.count("machine_verified") == 2
+
+
+@pytest.mark.parametrize(
+    ("first_record_id", "second_record_id"),
+    [("", "machine-record-1"), ("machine-record-0", "machine-record-0")],
+)
+def test_machine_authorization_rejects_missing_or_duplicate_record_ids(
+    tmp_path, monkeypatch, first_record_id, second_record_id
+):
+    machine, _ledger, evidence_key = _authority(tmp_path, monkeypatch)
+    source = _source()
+    evidence = _evidence(evidence_key, machine.evidence_root)
+    decision = machine.evaluate_source(
+        source, evidence, stage="supervised_finetuning"
+    )
+    dataset = _dataset(stage="supervised_finetuning")
+    records = list(dataset.records)
+    records[0] = replace(records[0], record_id=first_record_id)
+    records[1] = replace(records[1], record_id=second_record_id)
+    invalid_dataset = replace(dataset, records=tuple(records))
+
+    with pytest.raises(PermissionError, match="record IDs"):
+        machine.issue(
+            decision=decision,
+            source=source,
+            evidence=evidence,
+            dataset=invalid_dataset,
+            stage="supervised_finetuning",
+            tokenizer_fingerprint="1" * 64,
+            training_configuration={
+                "optimizer": "synthetic",
+                "steps": 1,
+                "vocabulary_size": 32,
+            },
+        )
 
 
 def test_uncertain_or_missing_rights_evidence_is_quarantined(tmp_path, monkeypatch):
