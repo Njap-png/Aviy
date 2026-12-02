@@ -30,7 +30,7 @@ This batch does not launch training, approve any data, change source eligibility
 
 - No automatic stale-job state changes, process-death inference, worker, scheduler, lease, heartbeat, retry, or automatic restart is introduced.
 - A caught Python-level interruption (such as Ctrl+C) is marked `paused` only when a checkpoint digest, step, and contract binding are already registered; without that recovery point it is marked `failed`. An OS kill, interpreter crash, or power loss cannot be caught and leaves the last persisted state for read-only assessment. For such jobs, an operator must independently establish that the process is stopped before using the pause command.
-- A checkpoint is not resumable merely because a file exists. It must be registered to the exact job contract and pass HMAC authentication, digest, step, and live-authorization checks.
+- A checkpoint is not resumable merely because a file exists. It must be registered to the exact job contract and pass path binding, HMAC authentication, digest, step, and live-authorization checks. Legacy registry rows without a recorded checkpoint path are not eligible for resume; the system does not guess one.
 - Duplicate job IDs are rejected by SQLite. The deterministic contract-derived job IDs intentionally prevent an accidental second execution of the same stage/data/configuration.
 - The operational registry remains separate from the M3 signed governance ledger.
 - Base pretraining remains subject to the verified public-domain source and corpus authorization gates. No real corpus or tokenizer approval is created by this batch.
