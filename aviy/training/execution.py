@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, TypeVar
 
+from aviy.training.checkpoints import load_verified_checkpoint, verify_checkpoint
 from aviy.training.authorization import (
     TrainingApprovalScope,
     TrainingStage,
@@ -66,6 +67,20 @@ def _canonical_digest(value: object) -> str:
         value, sort_keys=True, ensure_ascii=False, separators=(",", ":")
     ).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
+
+
+def _checkpoint_binding(contract: "TrainingJobContract") -> dict[str, Any]:
+    """Return the reserved, exact job identity embedded in governed checkpoints."""
+    return {
+        "job_id": contract.job_id,
+        "stage": contract.stage,
+        "dataset_fingerprint": contract.dataset_fingerprint,
+        "training_configuration_fingerprint": (
+            contract.training_configuration_fingerprint
+        ),
+        "tokenizer_fingerprint": contract.tokenizer_fingerprint,
+        "contract_fingerprint": contract.fingerprint,
+    }
 
 
 @dataclass(frozen=True)
@@ -213,6 +228,9 @@ class TrainingJobRecord:
     created_at: str
     updated_at: str
     failure_reason: str | None = None
+    checkpoint_digest: str | None = None
+    checkpoint_step: int | None = None
+    checkpoint_contract_fingerprint: str | None = None
 
 
 class TrainingJobRegistry:
@@ -252,10 +270,26 @@ class TrainingJobRegistry:
                     state TEXT NOT NULL,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL,
-                    failure_reason TEXT
+                    failure_reason TEXT,
+                    checkpoint_digest TEXT,
+                    checkpoint_step INTEGER,
+                    checkpoint_contract_fingerprint TEXT
                 )
                 """
             )
+            columns = {
+                row["name"]
+                for row in connection.execute("PRAGMA table_info(training_jobs)")
+            }
+            for name, declaration in (
+                ("checkpoint_digest", "TEXT"),
+                ("checkpoint_step", "INTEGER"),
+                ("checkpoint_contract_fingerprint", "TEXT"),
+            ):
+                if name not in columns:
+                    connection.execute(
+                        f"ALTER TABLE training_jobs ADD COLUMN {name} {declaration}"
+                    )
 
     def register(self, contract: TrainingJobContract) -> TrainingJobRecord:
         now = _utc_now()
@@ -299,6 +333,96 @@ class TrainingJobRegistry:
                 "SELECT * FROM training_jobs WHERE job_id = ?", (job_id,)
             ).fetchone()
         return self._record(row) if row is not None else None
+
+    def record_checkpoint(
+        self,
+        contract: TrainingJobContract,
+        *,
+        checkpoint_digest: str,
+        step: int,
+    ) -> TrainingJobRecord:
+        """Bind a verified checkpoint digest and progress to a checkpointing job."""
+        if (
+            not isinstance(checkpoint_digest, str)
+            or len(checkpoint_digest) != 64
+            or checkpoint_digest != checkpoint_digest.lower()
+        ):
+            raise ValueError("checkpoint_digest must be a lowercase SHA-256 digest")
+        try:
+            bytes.fromhex(checkpoint_digest)
+        except ValueError as exc:
+            raise ValueError(
+                "checkpoint_digest must be a lowercase SHA-256 digest"
+            ) from exc
+        if isinstance(step, bool) or not isinstance(step, int) or step < 0:
+            raise ValueError("checkpoint step must be a non-negative integer")
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                cursor = connection.execute(
+                    """
+                    UPDATE training_jobs
+                    SET checkpoint_digest = ?, checkpoint_step = ?,
+                        checkpoint_contract_fingerprint = ?, updated_at = ?
+                    WHERE job_id = ? AND state = 'checkpointing'
+                      AND contract_fingerprint = ?
+                    """,
+                    (
+                        checkpoint_digest,
+                        step,
+                        contract.fingerprint,
+                        _utc_now(),
+                        contract.job_id,
+                        contract.fingerprint,
+                    ),
+                )
+                if cursor.rowcount != 1:
+                    raise ValueError(
+                        "Checkpoint does not match a checkpointing registered job"
+                    )
+                connection.commit()
+            except Exception:
+                connection.rollback()
+                raise
+        record = self.get(contract.job_id)
+        if record is None:
+            raise RuntimeError("Training job disappeared after checkpoint recording")
+        return record
+
+    def verify_resume_checkpoint(
+        self,
+        contract: TrainingJobContract,
+        *,
+        checkpoint_path: str | Path,
+        guard: TrainingExecutionGuard,
+    ) -> dict[str, Any]:
+        """Authenticate and bind a paused job's checkpoint before state restoration."""
+        record = self.get(contract.job_id)
+        if record is None or record.state != "paused":
+            raise ValueError("Only a paused registered job can be resumed")
+        if (
+            record.contract_fingerprint != contract.fingerprint
+            or record.checkpoint_contract_fingerprint != contract.fingerprint
+            or record.checkpoint_digest is None
+            or record.checkpoint_step is None
+        ):
+            raise ValueError("Paused job has no matching registered checkpoint")
+        if guard.contract.fingerprint != contract.fingerprint:
+            raise PermissionError("Resume guard does not match the registered job")
+        actual_digest = verify_checkpoint(checkpoint_path)
+        if actual_digest != record.checkpoint_digest:
+            raise PermissionError("Checkpoint digest does not match the paused job")
+        payload = load_verified_checkpoint(checkpoint_path, map_location="cpu")
+        metadata = payload.get("metadata")
+        if (
+            not isinstance(metadata, dict)
+            or metadata.get("aviy_execution") != _checkpoint_binding(contract)
+        ):
+            raise PermissionError("Checkpoint job-contract identity does not match")
+        if payload.get("step") != record.checkpoint_step:
+            raise ValueError("Checkpoint progress does not match the paused job")
+        guard.verify()
+        return payload
 
     def transition(
         self,
@@ -353,6 +477,9 @@ class TrainingJobRegistry:
             created_at=row["created_at"],
             updated_at=row["updated_at"],
             failure_reason=row["failure_reason"],
+            checkpoint_digest=row["checkpoint_digest"],
+            checkpoint_step=row["checkpoint_step"],
+            checkpoint_contract_fingerprint=row["checkpoint_contract_fingerprint"],
         )
 
 
