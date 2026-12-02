@@ -32,10 +32,18 @@ Terminal jobs are excluded. Results are immutable, bounded, and read-only.
 
 ## Acceptance criteria
 
-- [ ] Stale assessments include only non-terminal records older than the caller-supplied timezone-aware cutoff.
-- [ ] Results are bounded and deterministic, and invalid cutoffs or limits are rejected.
-- [ ] Paused jobs are classified according to completeness of registered checkpoint identity metadata without claiming the checkpoint is verified.
-- [ ] Other non-terminal jobs are flagged for operator review without inferring process death.
-- [ ] Assessment is read-only: job state, timestamps, and event history remain unchanged.
-- [ ] Tests cover stale/fresh/terminal filtering, checkpoint readiness classification, ordering, bounds, validation, and no-mutation behavior.
-- [ ] Full pytest, Ruff, and Pyright pass in the user's Windows verification checkout.
+- [x] Stale assessments include only non-terminal records older than the caller-supplied timezone-aware cutoff.
+- [x] Results are bounded and deterministic, and invalid cutoffs or limits are rejected.
+- [x] Paused jobs are classified according to completeness of registered checkpoint identity metadata without claiming the checkpoint is verified.
+- [x] Other non-terminal jobs are flagged for operator review without inferring process death.
+- [x] Assessment is read-only: job state, timestamps, and event history remain unchanged.
+- [x] Tests cover stale/fresh/terminal filtering, checkpoint readiness classification, ordering, bounds, validation, and no-mutation behavior.
+- [x] Full pytest, Ruff, and Pyright pass in the user's Windows verification checkout.
+
+## Verification record
+
+- Full test suite on implementation commit `90db9d0`: **832 passed, 6 skipped**.
+- After the import-order-only correction in `6b646b6`: targeted execution/checkpoint tests **36 passed**; Ruff passed; Pyright reported **0 errors, 0 warnings, 0 informations**.
+- Verification checkout fast-forwarded to `6b646b6`; working tree clean and synchronized with `origin/codex/milestone-6-governed-execution`.
+- The import-order correction changed no runtime behavior; the full suite was not rerun after that test-import-only change.
+
