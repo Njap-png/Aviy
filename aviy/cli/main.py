@@ -1,4 +1,5 @@
 import os
+import sqlite3
 from pathlib import Path
 
 import typer
@@ -207,7 +208,7 @@ def pretrain(
         )
         write_training_report(result, report_path)
         typer.echo(json.dumps(result, indent=2, ensure_ascii=False))
-    except (ValueError, TypeError, PermissionError, OSError, KeyError, RuntimeError) as exc:
+    except (ValueError, TypeError, PermissionError, OSError, KeyError, RuntimeError, sqlite3.Error) as exc:
         typer.echo(f"Pretraining rejected: {exc}", err=True)
         raise typer.Exit(code=1) from exc
 
