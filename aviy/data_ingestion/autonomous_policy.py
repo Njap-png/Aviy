@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from datetime import datetime
 from dataclasses import asdict, dataclass
 from typing import Any
 from urllib.parse import urlsplit
@@ -82,7 +83,25 @@ def _verified_evidence(source: dict[str, Any], gate: str) -> bool:
         for field in ("evidence_reference", "reviewer", "reviewed_at")
     ):
         return False
-    return True
+    try:
+        timestamp = datetime.fromisoformat(item["reviewed_at"])
+    except ValueError:
+        return False
+    return timestamp.tzinfo is not None and timestamp.utcoffset() is not None
+
+
+def _reviewer_is_independent(source: dict[str, Any], gate: str) -> bool:
+    evidence = source.get("public_domain_evidence")
+    item = evidence.get(gate) if isinstance(evidence, dict) else None
+    reviewer = item.get("reviewer") if isinstance(item, dict) else None
+    approver = source.get("reviewer")
+    return (
+        isinstance(reviewer, str)
+        and bool(reviewer.strip())
+        and isinstance(approver, str)
+        and bool(approver.strip())
+        and reviewer.strip().casefold() != approver.strip().casefold()
+    )
 
 
 def _valid_public_uri(value: object) -> bool:
@@ -163,12 +182,13 @@ def screen_candidate(
         for gate in ("underlying_content_rights", "jurisdiction_legal_basis", "collection_scope"):
             if not _verified_evidence(source, gate):
                 reasons.append("public_domain_evidence_incomplete:" + gate)
-        if source.get("reviewer") and any(
-            isinstance(source.get("public_domain_evidence"), dict)
-            and isinstance(source["public_domain_evidence"].get(gate), dict)
-            and source["public_domain_evidence"][gate].get("reviewer", "").strip().casefold()
-            == str(source.get("reviewer", "")).strip().casefold()
-            for gate in ("underlying_content_rights", "jurisdiction_legal_basis", "collection_scope")
+        if any(
+            not _reviewer_is_independent(source, gate)
+            for gate in (
+                "underlying_content_rights",
+                "jurisdiction_legal_basis",
+                "collection_scope",
+            )
         ):
             reasons.append("public_domain_reviewer_not_independent")
 
