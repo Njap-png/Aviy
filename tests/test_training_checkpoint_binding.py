@@ -228,6 +228,13 @@ def test_registry_requires_authenticated_checkpoint_for_paused_job_resume(
             guard=_guard(changed_contract),
         )
 
+    copied_checkpoint = tmp_path / "copied-recovery.pt"
+    copied_checkpoint.write_bytes(checkpoint.read_bytes())
+    with pytest.raises(PermissionError, match="path does not match"):
+        registry.verify_resume_checkpoint(
+            contract, checkpoint_path=copied_checkpoint, guard=guard
+        )
+
     revoked_guard = _guard(contract, revoked=True)
     with pytest.raises(PermissionError, match="authorization revoked"):
         registry.verify_resume_checkpoint(
