@@ -9,6 +9,7 @@
 - Documentation-like files: 1
 - ArXiv metadata retrieved: False
 - ICLR paper page retrieved: False
+- OpenReview PDF independently verified: no; it was not downloaded or checked by the local script.
 
 ## Collection groups described by the publisher
 
