@@ -258,7 +258,7 @@ def _verify_ingestion_origin(
             parsed_records, metadata, source_digest
         )
         expected_normalized = "".join(
-            json.dumps(record, ensure_ascii=False) + "\\n"
+            json.dumps(record, ensure_ascii=False) + "\n"
             for record in normalized_records
         ).encode("utf-8")
     except (ValueError, TypeError, UnicodeDecodeError, RecursionError) as exc:
