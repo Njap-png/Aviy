@@ -33,7 +33,12 @@ from aviy.training.authorization import (
     validate_training_dataset,
 )
 from aviy.training.engine import load_checkpoint, save_checkpoint
-from aviy.training.execution import TrainingExecutionGuard, TrainingJobContract
+from aviy.training.execution import (
+    TrainingExecutionGuard,
+    TrainingJobContract,
+    TrainingJobCoordinator,
+    TrainingJobRegistry,
+)
 from aviy.training.losses import causal_language_model_loss
 
 
@@ -367,6 +372,7 @@ def train_supervised_finetuning(
     checkpoint_path: str | Path | None = None,
     resume_from_checkpoint: str | Path | None = None,
     authorization: TrainingApprovalHandle | None = None,
+    job_registry: TrainingJobRegistry | None = None,
 ) -> dict[str, object]:
     """Train with response-only loss after explicit dataset-bound authorization."""
     _validate_training_integer("epochs", epochs, 1)
@@ -466,182 +472,212 @@ def train_supervised_finetuning(
         expected_scope=expected_scope,
     )
 
-    device = torch.device(device_name)
-    model.to(device)
-    optimizer = torch.optim.AdamW(parameters, lr=float(learning_rate))
+    def run_training(expected_checkpoint_digest: str | None = None) -> dict[str, object]:
+        device = torch.device(device_name)
+        model.to(device)
+        optimizer = torch.optim.AdamW(parameters, lr=float(learning_rate))
 
-    batches_per_epoch = math.ceil(len(train_examples) / batch_size)
+        batches_per_epoch = math.ceil(len(train_examples) / batch_size)
 
-    start_epoch = 0
-    global_step = 0
-    response_tokens_seen = 0
+        start_epoch = 0
+        global_step = 0
+        response_tokens_seen = 0
 
-    if resume_from_checkpoint is None:
-        set_seed(seed)
-    else:
-        execution_guard.verify()
-        from aviy.training.checkpoints import load_verified_checkpoint
+        if resume_from_checkpoint is None:
+            set_seed(seed)
+        else:
+            execution_guard.verify()
+            from aviy.training.checkpoints import load_verified_checkpoint
 
-        inspected = load_verified_checkpoint(resume_from_checkpoint, map_location="cpu")
-        metadata = inspected.get("metadata")
-        if not isinstance(metadata, dict) or not isinstance(metadata.get("sft"), dict):
-            raise ValueError("Checkpoint does not contain SFT resume metadata")
+            inspected = load_verified_checkpoint(resume_from_checkpoint, map_location="cpu")
+            metadata = inspected.get("metadata")
+            if not isinstance(metadata, dict) or not isinstance(metadata.get("sft"), dict):
+                raise ValueError("Checkpoint does not contain SFT resume metadata")
 
-        saved_settings = metadata["sft"].get("training_settings")
-        if saved_settings != training_settings:
-            raise ValueError("Checkpoint is incompatible with this dataset or training configuration")
-        if metadata.get("training_approval") != approval_receipt:
-            raise PermissionError("Checkpoint was created under a different training approval.")
+            saved_settings = metadata["sft"].get("training_settings")
+            if saved_settings != training_settings:
+                raise ValueError("Checkpoint is incompatible with this dataset or training configuration")
+            if metadata.get("training_approval") != approval_receipt:
+                raise PermissionError("Checkpoint was created under a different training approval.")
 
-        completed = metadata["sft"].get("completed_epochs")
-        if (
-            isinstance(completed, bool)
-            or not isinstance(completed, int)
-            or completed < 1
-            or completed >= epochs
-        ):
-            raise ValueError("Checkpoint completed epoch count is incompatible with target epochs")
+            completed = metadata["sft"].get("completed_epochs")
+            if (
+                isinstance(completed, bool)
+                or not isinstance(completed, int)
+                or completed < 1
+                or completed >= epochs
+            ):
+                raise ValueError("Checkpoint completed epoch count is incompatible with target epochs")
 
-        saved_step = inspected.get("step")
-        expected_step = completed * batches_per_epoch
-        if (
-            isinstance(saved_step, bool)
-            or not isinstance(saved_step, int)
-            or saved_step != expected_step
-        ):
-            raise ValueError("Checkpoint optimization step count is inconsistent with completed epochs")
+            saved_step = inspected.get("step")
+            expected_step = completed * batches_per_epoch
+            if (
+                isinstance(saved_step, bool)
+                or not isinstance(saved_step, int)
+                or saved_step != expected_step
+            ):
+                raise ValueError("Checkpoint optimization step count is inconsistent with completed epochs")
 
-        if inspected.get("seed") != seed:
-            raise ValueError("Checkpoint seed does not match requested seed")
+            if inspected.get("seed") != seed:
+                raise ValueError("Checkpoint seed does not match requested seed")
 
-        saved_response_tokens = metadata["sft"].get("response_tokens_seen")
-        if (
-            isinstance(saved_response_tokens, bool)
-            or not isinstance(saved_response_tokens, int)
-            or saved_response_tokens <= 0
-        ):
-            raise ValueError("Checkpoint response-token count is invalid")
-        response_tokens_seen = saved_response_tokens
-
-        execution_guard.verify()
-        restored = load_checkpoint(
-            resume_from_checkpoint,
-            model=model,
-            optimizer=optimizer,
-            map_location=device,
-            expected_metadata={
-                "sft": {"training_settings": training_settings},
-                "training_approval": approval_receipt,
-            },
-            execution_guard=execution_guard,
-        )
-        start_epoch = completed
-        global_step = restored["step"]
-
-    losses: list[float] = []
-    validation_losses: list[float] = []
-    original_training_mode = model.training
-
-    try:
-        for epoch in range(start_epoch, epochs):
-            indices = list(range(len(train_examples)))
-            random.Random(seed + epoch).shuffle(indices)
-            model.train()
-
-            for start in range(0, len(indices), batch_size):
-                batch_indices = indices[start : start + batch_size]
-                batch = [train_examples[index] for index in batch_indices]
-                inputs, targets, token_count = _collate_instruction_records(
-                    batch, device
-                )
-
-                optimizer.zero_grad(set_to_none=True)
-                logits = model(inputs)
-
-                if (
-                    not isinstance(logits, torch.Tensor)
-                    or logits.ndim != 3
-                    or logits.shape[:2] != targets.shape
-                    or not logits.is_floating_point()
-                ):
-                    raise ValueError("Model must return floating-point logits shaped [B,T,V]")
-                if torch.any(targets[targets != -100] >= logits.shape[-1]):
-                    raise ValueError("Training target exceeds model vocabulary size")
-
-                loss = causal_language_model_loss(logits, targets)
-                if not torch.isfinite(loss):
-                    raise FloatingPointError("Non-finite instruction-tuning loss")
-
-                loss.backward()
-                gradient_norm = nn.utils.clip_grad_norm_(parameters, 1.0)
-                if not torch.isfinite(gradient_norm):
-                    raise FloatingPointError("Non-finite instruction gradient norm")
-                execution_guard.verify()
-                optimizer.step()
-
-                losses.append(float(loss.detach().cpu()))
-                response_tokens_seen += token_count
-                global_step += 1
+            saved_response_tokens = metadata["sft"].get("response_tokens_seen")
+            if (
+                isinstance(saved_response_tokens, bool)
+                or not isinstance(saved_response_tokens, int)
+                or saved_response_tokens <= 0
+            ):
+                raise ValueError("Checkpoint response-token count is invalid")
+            response_tokens_seen = saved_response_tokens
 
             execution_guard.verify()
-            model.eval()
-            with torch.no_grad():
-                validation_loss = _evaluate_instruction_loss(
-                    model,
-                    validation_examples,
-                    batch_size=batch_size,
-                    device=device,
-                )
-            if validation_loss is not None:
-                validation_losses.append(validation_loss)
+            restored = load_checkpoint(
+                resume_from_checkpoint,
+                model=model,
+                optimizer=optimizer,
+                map_location=device,
+                expected_metadata={
+                    "sft": {"training_settings": training_settings},
+                    "training_approval": approval_receipt,
+                },
+                execution_guard=execution_guard,
+                expected_checkpoint_digest=expected_checkpoint_digest,
+            )
+            start_epoch = completed
+            global_step = restored["step"]
 
-            if checkpoint_path is not None:
+        losses: list[float] = []
+        validation_losses: list[float] = []
+        original_training_mode = model.training
+
+        try:
+            for epoch in range(start_epoch, epochs):
+                indices = list(range(len(train_examples)))
+                random.Random(seed + epoch).shuffle(indices)
+                model.train()
+
+                for start in range(0, len(indices), batch_size):
+                    batch_indices = indices[start : start + batch_size]
+                    batch = [train_examples[index] for index in batch_indices]
+                    inputs, targets, token_count = _collate_instruction_records(
+                        batch, device
+                    )
+
+                    optimizer.zero_grad(set_to_none=True)
+                    logits = model(inputs)
+
+                    if (
+                        not isinstance(logits, torch.Tensor)
+                        or logits.ndim != 3
+                        or logits.shape[:2] != targets.shape
+                        or not logits.is_floating_point()
+                    ):
+                        raise ValueError("Model must return floating-point logits shaped [B,T,V]")
+                    if torch.any(targets[targets != -100] >= logits.shape[-1]):
+                        raise ValueError("Training target exceeds model vocabulary size")
+
+                    loss = causal_language_model_loss(logits, targets)
+                    if not torch.isfinite(loss):
+                        raise FloatingPointError("Non-finite instruction-tuning loss")
+
+                    loss.backward()
+                    gradient_norm = nn.utils.clip_grad_norm_(parameters, 1.0)
+                    if not torch.isfinite(gradient_norm):
+                        raise FloatingPointError("Non-finite instruction gradient norm")
+                    execution_guard.verify()
+                    optimizer.step()
+
+                    losses.append(float(loss.detach().cpu()))
+                    response_tokens_seen += token_count
+                    global_step += 1
+
                 execution_guard.verify()
-                save_checkpoint(
-                    checkpoint_path,
-                    model=model,
-                    optimizer=optimizer,
-                    step=global_step,
-                    seed=seed,
-                    metadata={
-                        "sft": {
-                            "completed_epochs": epoch + 1,
-                            "training_settings": training_settings,
-                            "response_tokens_seen": response_tokens_seen,
+                model.eval()
+                with torch.no_grad():
+                    validation_loss = _evaluate_instruction_loss(
+                        model,
+                        validation_examples,
+                        batch_size=batch_size,
+                        device=device,
+                    )
+                if validation_loss is not None:
+                    validation_losses.append(validation_loss)
+
+                if checkpoint_path is not None:
+                    execution_guard.verify()
+                    if job_registry is not None:
+                        job_registry.transition(
+                            execution_guard.contract.job_id,
+                            expected_state="running",
+                            new_state="checkpointing",
+                        )
+                    save_checkpoint(
+                        checkpoint_path,
+                        model=model,
+                        optimizer=optimizer,
+                        step=global_step,
+                        seed=seed,
+                        metadata={
+                            "sft": {
+                                "completed_epochs": epoch + 1,
+                                "training_settings": training_settings,
+                                "response_tokens_seen": response_tokens_seen,
+                            },
+                            "training_approval": approval_receipt,
                         },
-                        "training_approval": approval_receipt,
-                    },
-                    execution_guard=execution_guard,
-                )
-    finally:
-        model.train(original_training_mode)
+                        execution_guard=execution_guard,
+                    )
+                    if job_registry is not None:
+                        job_registry.record_checkpoint(
+                            execution_guard.contract,
+                            checkpoint_path=checkpoint_path,
+                            guard=execution_guard,
+                        )
+                        job_registry.transition(
+                            execution_guard.contract.job_id,
+                            expected_state="checkpointing",
+                            new_state="running",
+                        )
+        finally:
+            model.train(original_training_mode)
 
-    if not losses and start_epoch == 0:
-        raise ValueError("No usable instruction examples were produced")
+        if not losses and start_epoch == 0:
+            raise ValueError("No usable instruction examples were produced")
 
-    return {
-        "epochs": epochs,
-        "completed_epochs": epochs,
-        "resumed_from_epoch": start_epoch,
-        "training_examples": len(train_examples),
-        "optimization_steps": len(losses),
-        "global_step": global_step,
-        "initial_loss": losses[0] if losses else None,
-        "final_loss": losses[-1] if losses else None,
-        "losses": losses,
-        "validation_examples": len(validation_examples),
-        "validation_losses": validation_losses,
-        "final_validation_loss": (
-            validation_losses[-1] if validation_losses else None
-        ),
-        "response_tokens_seen": response_tokens_seen,
-        "response_only_loss": True,
-        "batch_size": batch_size,
-        "maximum_length": maximum_length,
-        "device": str(device),
-        "checkpoint": str(checkpoint_path) if checkpoint_path else None,
-    }
+        return {
+            "epochs": epochs,
+            "completed_epochs": epochs,
+            "resumed_from_epoch": start_epoch,
+            "training_examples": len(train_examples),
+            "optimization_steps": len(losses),
+            "global_step": global_step,
+            "initial_loss": losses[0] if losses else None,
+            "final_loss": losses[-1] if losses else None,
+            "losses": losses,
+            "validation_examples": len(validation_examples),
+            "validation_losses": validation_losses,
+            "final_validation_loss": (
+                validation_losses[-1] if validation_losses else None
+            ),
+            "response_tokens_seen": response_tokens_seen,
+            "response_only_loss": True,
+            "batch_size": batch_size,
+            "maximum_length": maximum_length,
+            "device": str(device),
+            "checkpoint": str(checkpoint_path) if checkpoint_path else None,
+        }
 
+
+    if job_registry is None:
+        return run_training()
+    coordinator = TrainingJobCoordinator(job_registry)
+    if resume_from_checkpoint is None:
+        return coordinator.execute(execution_guard, lambda: run_training())
+    return coordinator.execute_resume(
+        execution_guard,
+        checkpoint_path=resume_from_checkpoint,
+        operation=run_training,
+    )
 
 def evaluate_alignment(
     records: Sequence[object],
