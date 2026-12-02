@@ -295,6 +295,27 @@ def test_base_pretraining_policy_cannot_allow_open_licenses(tmp_path, monkeypatc
         _authority(tmp_path, monkeypatch, policy_override=policy)
 
 
+def test_machine_authorization_cannot_replace_base_pretraining_legal_review(
+    tmp_path, monkeypatch
+):
+    machine, _ledger, evidence_key = _authority(tmp_path, monkeypatch)
+    evidence = _evidence(evidence_key, machine.evidence_root)
+    with pytest.raises(PermissionError, match="human legal review"):
+        machine.issue(
+            decision=machine.evaluate_source(
+                _source(), evidence, stage="base_pretraining"
+            ),
+            source=_source(),
+            evidence=evidence,
+            dataset=_dataset(stage="base_pretraining"),
+            stage="base_pretraining",
+            tokenizer_fingerprint="1" * 64,
+            training_configuration={
+                "optimizer": "synthetic", "steps": 1, "vocabulary_size": 32
+            },
+        )
+
+
 def test_base_pretraining_rejects_cc_by_source_even_when_other_stages_allow_it(
     tmp_path, monkeypatch
 ):
