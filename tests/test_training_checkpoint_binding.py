@@ -344,12 +344,9 @@ def test_coordinator_resumes_only_registered_paused_checkpoint(
     assert completed.checkpoint_digest == recorded.checkpoint_digest
     assert torch.equal(target.weight, source.weight)
     assert torch.equal(target.bias, source.bias)
-    assert [event.event_type for event in registry.list_events(contract.job_id)][-4:] == [
-        "state_transition",
-        "state_transition",
-        "resume_reserved",
-        "state_transition",
-    ] or registry.list_events(contract.job_id)[-1].to_state == "completed"
+    events = registry.list_events(contract.job_id)
+    assert any(event.event_type == "resume_reserved" for event in events)
+    assert events[-1].to_state == "completed"
 
 
 def test_coordinator_and_training_engine_record_checkpoint_lifecycle(
