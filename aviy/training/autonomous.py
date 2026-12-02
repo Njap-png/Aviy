@@ -367,8 +367,23 @@ class AutonomousTrainingAuthority:
                         results.append({"decision": decision, "status": "quarantined"})
                         continue
                     url = candidate.get("url")
-                    if not isinstance(url, str) or metadata.get("source_uri") != url:
-                        results.append({"decision": decision, "status": "quarantined", "reason": "source_uri_mismatch"})
+                    metadata_bindings = {
+                        "source_id": source.get("source_id"),
+                        "source_uri": source.get("source_uri"),
+                        "revision": source.get("revision"),
+                        "license_id": source.get("license_id"),
+                        "language": source.get("language"),
+                    }
+                    if (
+                        not isinstance(url, str)
+                        or any(metadata.get(key) != value for key, value in metadata_bindings.items())
+                        or metadata.get("source_uri") != url
+                    ):
+                        results.append({
+                            "decision": decision,
+                            "status": "quarantined",
+                            "reason": "source_metadata_mismatch",
+                        })
                         continue
                     intake = download_and_intake(
                         url,
