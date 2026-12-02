@@ -8,9 +8,12 @@ import unicodedata
 from collections import Counter
 from collections.abc import Iterable
 from pathlib import Path
-from typing import TypedDict
+from typing import TYPE_CHECKING, TypedDict
 
 from aviy.data.pipeline import PreparedDataset
+
+if TYPE_CHECKING:
+    from aviy.training.execution import TrainingJobRegistry
 
 
 class TokenizerMetrics(TypedDict):
@@ -282,7 +285,7 @@ class ByteBPETokenizer:
         vocabulary_size: int = 16384,
         minimum_pair_frequency: int = 2,
         authorization: object | None = None,
-        job_registry: object | None = None,
+        job_registry: TrainingJobRegistry | None = None,
     ) -> ByteBPETokenizer:
         """Train only with a signed approval for this dataset and tokenizer config."""
         from aviy.training.authorization import (
@@ -367,8 +370,6 @@ class ByteBPETokenizer:
 
         if job_registry is None:
             return build_tokenizer()
-        if not isinstance(job_registry, TrainingJobRegistry):
-            raise TypeError("job_registry must be a TrainingJobRegistry")
         return TrainingJobCoordinator(job_registry).execute(
             execution_guard, build_tokenizer
         )
