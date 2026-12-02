@@ -154,7 +154,7 @@ def main() -> None:
 
     inventory_path = evidence_dir / "repository_file_inventory.json"
     inventory_path.write_text(
-        json.dumps(normalized_files, indent=2, ensure_ascii=False) + "\\n",
+        json.dumps(normalized_files, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
 
@@ -308,7 +308,7 @@ def main() -> None:
             "iclr_2026_common_corpus_paper_pdf": ICLR_PAPER_PDF_URL,
             "iclr_page_retrieved": iclr_text is not None,
             "iclr_error": iclr_error,
-            "openreview_pdf_independently_verified": True,
+            "openreview_pdf_independently_verified": False,
             "openreview_pdf_retrieved_by_local_script": False,
         },
         "dataset_card_source_groups": source_descriptions,
@@ -368,7 +368,7 @@ def main() -> None:
         f"- ArXiv metadata retrieved by local script: {arxiv_text is not None}",
         f"- ICLR 2026 Common Corpus paper page: {iclr_final_url}",
         f"- ICLR 2026 Common Corpus paper PDF: {ICLR_PAPER_PDF_URL}",
-        "- OpenReview PDF independently verified: yes; not downloaded by this local script.",
+        "- OpenReview PDF independently verified: no; it was not downloaded or checked by this local script.",
         f"- ICLR paper page retrieved by local script: {iclr_text is not None}",
         "",
         "## Collection groups described by the publisher",
