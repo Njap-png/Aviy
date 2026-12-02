@@ -334,6 +334,21 @@ class TrainingJobRegistry:
             ).fetchone()
         return self._record(row) if row is not None else None
 
+    def list_jobs(self, *, limit: int = 100) -> tuple[TrainingJobRecord, ...]:
+        """Return a bounded, deterministic snapshot of recently updated jobs."""
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
+            raise ValueError("limit must be an integer between 1 and 1000")
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT * FROM training_jobs
+                ORDER BY updated_at DESC, job_id ASC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+        return tuple(self._record(row) for row in rows)
+
     def record_checkpoint(
         self,
         contract: TrainingJobContract,
@@ -538,7 +553,6 @@ class TrainingJobCoordinator:
         # Do not create a job record until the authoritative approval is valid.
         guard.verify()
         self.registry.register(contract)
-        registered = True
 
         try:
             self.registry.transition(
@@ -574,19 +588,31 @@ class TrainingJobCoordinator:
                 new_state="completed",
             )
             return result
-        except Exception as exc:
-            if registered:
+        except BaseException as exc:
+            # Include Python-level interruption signals (for example,
+            # KeyboardInterrupt) in best-effort lifecycle finalization. An OS
+            # process kill or power loss cannot be caught here.
+            try:
                 record = self.registry.get(contract.job_id)
                 if (
                     record is not None
                     and "failed" in _ALLOWED_TRANSITIONS.get(record.state, frozenset())
                 ):
+                    reason = (
+                        f"{type(exc).__name__}: governed execution interrupted"
+                        if not isinstance(exc, Exception)
+                        else f"{type(exc).__name__}: governed execution failed"
+                    )
                     self.registry.transition(
                         contract.job_id,
                         expected_state=record.state,
                         new_state="failed",
-                        # Avoid persisting exception messages that may contain
+                        # Never persist exception messages, which may contain
                         # paths, credentials, or other sensitive values.
-                        failure_reason=f"{type(exc).__name__}: governed execution failed",
+                        failure_reason=reason,
                     )
+            except Exception:
+                # Preserve the original operation/interruption exception if
+                # registry finalization itself is unavailable or races.
+                pass
             raise
