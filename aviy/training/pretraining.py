@@ -21,8 +21,10 @@ from aviy.training.authorization import (
     fingerprint_prepared_dataset,
     is_training_authorization_handle,
     require_training_authorization,
+    training_configuration_fingerprint,
     validate_training_dataset,
 )
+from aviy.training.execution import TrainingExecutionGuard, TrainingJobContract
 from aviy.training.checkpoints import load_verified_checkpoint
 from aviy.training.engine import train_steps
 
@@ -275,6 +277,23 @@ def pretrain_base_model(
         authorization,
         expected_scope=expected_scope,
     )
+    execution_guard = TrainingExecutionGuard(
+        contract=TrainingJobContract(
+            job_id=(
+                f"base-pretraining-{fingerprint[:16]}-"
+                f"{training_configuration_fingerprint(configuration)[:16]}"
+            ),
+            stage="base_pretraining",
+            dataset_fingerprint=fingerprint,
+            training_configuration_fingerprint=(
+                training_configuration_fingerprint(configuration)
+            ),
+            tokenizer_fingerprint=tokenizer_hash,
+        ),
+        dataset=dataset,
+        authorization=authorization,
+        expected_scope=expected_scope,
+    )
 
     config = model.config
     if getattr(config, "pretrained_weights", None) is not False:
@@ -335,6 +354,7 @@ def pretrain_base_model(
         scheduler_warmup_steps=scheduler_warmup_steps,
         minimum_learning_rate_ratio=minimum_learning_rate_ratio,
         checkpoint_metadata=workflow_metadata,
+        execution_guard=execution_guard,
     )
 
     report.update(
