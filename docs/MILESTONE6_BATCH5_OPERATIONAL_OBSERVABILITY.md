@@ -29,8 +29,8 @@ Batch 5 improves visibility into the durable synchronous job registry and makes 
 
 ## Acceptance criteria
 
-- [ ] Registry exposes a bounded, deterministic, read-only job listing.
-- [ ] Invalid listing limits are rejected.
-- [ ] KeyboardInterrupt and SystemExit are persisted as safe failed outcomes where possible and are re-raised.
-- [ ] Registry-finalization failure does not mask the original operation exception.
-- [ ] Tests, Ruff, and Pyright pass in the user's Windows verification checkout.
+- [x] Registry exposes a bounded, deterministic, read-only job listing.
+- [x] Invalid listing limits are rejected.
+- [x] KeyboardInterrupt and SystemExit are persisted as safe failed outcomes where possible and are re-raised.
+- [x] Registry-finalization failure does not mask the original operation exception.
+- [x] Tests, Ruff, and Pyright pass in the user's Windows verification checkout (820 passed, 6 skipped; Ruff passed; Pyright 0 errors/warnings/informations).
