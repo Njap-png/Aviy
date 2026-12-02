@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Callable, Literal, TypeVar
 
 from aviy.training.authorization import (
     TrainingApprovalScope,
@@ -354,3 +354,80 @@ class TrainingJobRegistry:
             updated_at=row["updated_at"],
             failure_reason=row["failure_reason"],
         )
+
+
+_ResultT = TypeVar("_ResultT")
+
+
+class TrainingJobCoordinator:
+    """Run one synchronous operation under a persisted, guarded job lifecycle.
+
+    The registry records operational state only. The execution guard remains
+    the sole authority for dataset eligibility and training authorization.
+    """
+
+    def __init__(self, registry: TrainingJobRegistry) -> None:
+        self.registry = registry
+
+    def execute(
+        self,
+        guard: TrainingExecutionGuard,
+        operation: Callable[[], _ResultT],
+    ) -> _ResultT:
+        """Verify, register, execute, and finalize one guarded training job."""
+        contract = guard.contract
+        # Do not create a job record until the authoritative approval is valid.
+        guard.verify()
+        self.registry.register(contract)
+        registered = True
+
+        try:
+            self.registry.transition(
+                contract.job_id,
+                expected_state="authorized_not_started",
+                new_state="validating",
+            )
+            guard.verify()
+            self.registry.transition(
+                contract.job_id,
+                expected_state="validating",
+                new_state="queued",
+            )
+            # Recheck immediately before the job enters the running state.
+            guard.verify()
+            self.registry.transition(
+                contract.job_id,
+                expected_state="queued",
+                new_state="running",
+            )
+
+            result = operation()
+
+            self.registry.transition(
+                contract.job_id,
+                expected_state="running",
+                new_state="evaluating",
+            )
+            guard.verify()
+            self.registry.transition(
+                contract.job_id,
+                expected_state="evaluating",
+                new_state="completed",
+            )
+            return result
+        except Exception as exc:
+            if registered:
+                record = self.registry.get(contract.job_id)
+                if (
+                    record is not None
+                    and "failed" in _ALLOWED_TRANSITIONS.get(record.state, frozenset())
+                ):
+                    self.registry.transition(
+                        contract.job_id,
+                        expected_state=record.state,
+                        new_state="failed",
+                        # Avoid persisting exception messages that may contain
+                        # paths, credentials, or other sensitive values.
+                        failure_reason=f"{type(exc).__name__}: governed execution failed",
+                    )
+            raise
