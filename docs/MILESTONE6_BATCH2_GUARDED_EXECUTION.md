@@ -25,9 +25,9 @@ A failed authorization check raises and stops the operation before the next opti
 
 ## Acceptance criteria
 
-- [ ] Recheck authorization immediately before each optimizer update in the generic engine.
-- [ ] Wire the guard into base pretraining and SFT.
-- [ ] Recheck before resume restoration, evaluation and checkpoint publication.
-- [ ] Recheck tokenizer authorization before and after tokenizer construction.
-- [ ] Add regression tests proving revocation prevents the next optimizer update.
-- [ ] Windows targeted/full tests, Ruff and Pyright pass before Batch 2 is accepted.
+- [x] Recheck authorization immediately before each optimizer update in the generic engine.
+- [x] Wire the guard into base pretraining and SFT.
+- [x] Recheck before resume restoration, evaluation and checkpoint publication.
+- [x] Recheck tokenizer authorization before and after tokenizer construction.
+- [x] Add regression tests proving revocation prevents the next optimizer update.
+- [x] Windows targeted/full tests, Ruff and Pyright pass before Batch 2 is accepted.
