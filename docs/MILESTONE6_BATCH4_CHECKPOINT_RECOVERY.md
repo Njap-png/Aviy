@@ -32,10 +32,11 @@ The explicit lifecycle is:
 2. Write an HMAC-authenticated checkpoint bound to the job contract.
 3. Registry verifies the checkpoint HMAC, binding, step, and live guard before recording progress.
 4. `checkpointing -> paused`
-5. On recovery, require the same paused job, exact contract, registered digest and step; reverify HMAC, binding, and current authorization before any state restoration.
-6. The caller may then perform the existing guarded restore and advance lifecycle state through the existing transitions.
+5. On recovery, require the same paused job, exact contract, registered digest and step; verify HMAC, binding, and current authorization before any state restoration.
+6. Successful verification atomically reserves the job by moving `paused -> validating`, preventing concurrent resume attempts.
+7. The caller then performs the guarded restore with the registry's exact `expected_checkpoint_digest`; the loader checks that digest in the same authenticated file stream before restoring state.
 
-The filesystem checkpoint and SQLite registry are separate durable resources, not one atomic transaction. A crash before the registry records the checkpoint leaves an orphan artifact that is not eligible for recovery. A job left in `checkpointing` is not automatically resumed.
+The filesystem checkpoint and SQLite registry are separate durable resources, not one atomic transaction. A crash before the registry records the checkpoint leaves an orphan artifact that is not eligible for recovery. A job left in `checkpointing` is not automatically resumed. A crash after resume reservation leaves the job in `validating`; no automatic retry or lease recovery is claimed.
 
 ## Fail-closed cases
 
