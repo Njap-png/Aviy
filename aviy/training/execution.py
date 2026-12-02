@@ -338,24 +338,24 @@ class TrainingJobRegistry:
         self,
         contract: TrainingJobContract,
         *,
-        checkpoint_digest: str,
-        step: int,
+        checkpoint_path: str | Path,
+        guard: TrainingExecutionGuard,
     ) -> TrainingJobRecord:
-        """Bind a verified checkpoint digest and progress to a checkpointing job."""
+        """Authenticate and bind a checkpoint to a checkpointing registered job."""
+        if guard.contract.fingerprint != contract.fingerprint:
+            raise PermissionError("Checkpoint guard does not match the registered job")
+        checkpoint_digest = verify_checkpoint(checkpoint_path)
+        payload = load_verified_checkpoint(checkpoint_path, map_location="cpu")
+        metadata = payload.get("metadata")
         if (
-            not isinstance(checkpoint_digest, str)
-            or len(checkpoint_digest) != 64
-            or checkpoint_digest != checkpoint_digest.lower()
+            not isinstance(metadata, dict)
+            or metadata.get("aviy_execution") != _checkpoint_binding(contract)
         ):
-            raise ValueError("checkpoint_digest must be a lowercase SHA-256 digest")
-        try:
-            bytes.fromhex(checkpoint_digest)
-        except ValueError as exc:
-            raise ValueError(
-                "checkpoint_digest must be a lowercase SHA-256 digest"
-            ) from exc
+            raise PermissionError("Checkpoint job-contract identity does not match")
+        step = payload.get("step")
         if isinstance(step, bool) or not isinstance(step, int) or step < 0:
-            raise ValueError("checkpoint step must be a non-negative integer")
+            raise ValueError("Checkpoint step is invalid")
+        guard.verify()
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
