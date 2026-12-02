@@ -40,6 +40,7 @@ from aviy.memory.store import MemoryStore
 from aviy.models.base_model import AviyBaseLM, BaseModelConfig
 from aviy.tokenizer.bpe import ByteBPETokenizer
 from aviy.training import checkpoints as checkpoint_module
+from aviy.training import execution as execution_module
 from tests.training_approval_helpers import make_approval
 
 
@@ -995,3 +996,48 @@ def test_generation_benchmark_validates_generation_configuration():
             GenerationConfig(temperature=float("nan")),
             repeats=1,
         )
+
+def test_instruction_sft_rechecks_authorization_before_each_optimizer_step(
+    tmp_path, monkeypatch
+) -> None:
+    dataset = make_instruction_dataset()
+    tokenizer = ByteBPETokenizer.train(
+        [f"Question {index} Answer {index}" for index in range(30)],
+        vocabulary_size=256,
+    )
+    model = make_model()
+    authorization = sft_test_authorization(
+        dataset,
+        tmp_path,
+        tokenizer=tokenizer,
+        model=model,
+        maximum_length=32,
+        batch_size=2,
+    )
+    original_verify = execution_module.require_training_authorization
+    calls = 0
+
+    def revoke_before_second_step(handle, *, expected_scope):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise PermissionError("authorization revoked during SFT")
+        return original_verify(handle, expected_scope=expected_scope)
+
+    monkeypatch.setattr(
+        execution_module, "require_training_authorization", revoke_before_second_step
+    )
+
+    with pytest.raises(PermissionError, match="revoked during SFT"):
+        train_supervised_finetuning(
+            model,
+            tokenizer,
+            dataset,
+            epochs=1,
+            maximum_length=32,
+            batch_size=2,
+            authorization=authorization,
+        )
+
+    assert calls == 2
+
