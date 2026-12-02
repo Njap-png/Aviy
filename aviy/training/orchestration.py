@@ -241,7 +241,9 @@ def _verify_ingestion_origin(
             final_port = final_url.port
             original_url = urlsplit(provenance.get("original_url", ""))
         except (AttributeError, ValueError):
+            final_url = None
             final_host = ""
+            final_port = None
             original_url = None
         if (
             provenance != report.get("url_retrieval_provenance")
@@ -251,6 +253,7 @@ def _verify_ingestion_origin(
             or provenance.get("original_url") != source_uri
             or original_url is None
             or original_url.scheme not in {"http", "https"}
+            or final_url is None
             or final_url.scheme not in {"http", "https"}
             or final_url.username is not None
             or final_url.password is not None
