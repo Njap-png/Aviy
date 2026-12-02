@@ -32,6 +32,7 @@ from aviy.training.authorization import (
     training_configuration_fingerprint,
     validate_training_dataset,
 )
+from aviy.training.checkpoints import versioned_checkpoint_path
 from aviy.training.engine import load_checkpoint, save_checkpoint
 from aviy.training.execution import (
     TrainingExecutionGuard,
@@ -554,6 +555,7 @@ def train_supervised_finetuning(
 
         losses: list[float] = []
         validation_losses: list[float] = []
+        latest_checkpoint_path: Path | None = None
         original_training_mode = model.training
 
         try:
@@ -610,6 +612,12 @@ def train_supervised_finetuning(
                     validation_losses.append(validation_loss)
 
                 if checkpoint_path is not None:
+                    target_checkpoint_path = (
+                        versioned_checkpoint_path(checkpoint_path, global_step)
+                        if job_registry is not None
+                        else checkpoint_path
+                    )
+                    latest_checkpoint_path = target_checkpoint_path
                     execution_guard.verify()
                     if job_registry is not None:
                         job_registry.transition(
@@ -618,7 +626,7 @@ def train_supervised_finetuning(
                             new_state="checkpointing",
                         )
                     save_checkpoint(
-                        checkpoint_path,
+                        target_checkpoint_path,
                         model=model,
                         optimizer=optimizer,
                         step=global_step,
@@ -636,7 +644,7 @@ def train_supervised_finetuning(
                     if job_registry is not None:
                         job_registry.record_checkpoint(
                             execution_guard.contract,
-                            checkpoint_path=checkpoint_path,
+                            checkpoint_path=target_checkpoint_path,
                             guard=execution_guard,
                         )
                         job_registry.transition(
@@ -670,7 +678,8 @@ def train_supervised_finetuning(
             "batch_size": batch_size,
             "maximum_length": maximum_length,
             "device": str(device),
-            "checkpoint": str(checkpoint_path) if checkpoint_path else None,
+            "checkpoint": str(latest_checkpoint_path or checkpoint_path) if checkpoint_path else None,
+            "checkpoint_base": str(checkpoint_path) if checkpoint_path else None,
         }
 
 
