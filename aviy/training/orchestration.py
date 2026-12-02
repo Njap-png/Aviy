@@ -60,7 +60,7 @@ def _sha256_bytes(value: bytes) -> str:
 def _read_json(path: Path, label: str) -> dict[str, Any]:
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
         raise PermissionError(f"{label} is missing or invalid.") from exc
     if not isinstance(value, dict):
         raise PermissionError(f"{label} must be a JSON object.")
@@ -243,7 +243,7 @@ def _verify_ingestion_origin(
             )
             final_port = final_url.port
             original_url = urlsplit(provenance.get("original_url", ""))
-        except (AttributeError, UnicodeError, ValueError):
+        except (AttributeError, TypeError, UnicodeError, ValueError):
             final_url = None
             final_host = ""
             final_port = None
@@ -316,7 +316,7 @@ def _verify_ingestion_origin(
             json.dumps(record, ensure_ascii=False) + "\n"
             for record in normalized_records
         ).encode("utf-8")
-    except (ValueError, TypeError, UnicodeDecodeError, RecursionError) as exc:
+    except (KeyError, ValueError, TypeError, UnicodeDecodeError, RecursionError) as exc:
         raise PermissionError("Original source bytes cannot reproduce normalized records.") from exc
     if expected_normalized != records_bytes:
         raise PermissionError("Normalized records do not reproduce from original source bytes.")
