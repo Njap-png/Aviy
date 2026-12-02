@@ -26,7 +26,12 @@ from aviy.training.authorization import (
 )
 from aviy.training.checkpoints import load_verified_checkpoint
 from aviy.training.engine import train_steps
-from aviy.training.execution import TrainingExecutionGuard, TrainingJobContract
+from aviy.training.execution import (
+    TrainingExecutionGuard,
+    TrainingJobContract,
+    TrainingJobCoordinator,
+    TrainingJobRegistry,
+)
 
 
 def _is_english(language: str) -> bool:
@@ -204,6 +209,7 @@ def pretrain_base_model(
     scheduler_warmup_steps: int = 0,
     minimum_learning_rate_ratio: float = 0.0,
     authorization: object | None = None,
+    job_registry: TrainingJobRegistry | None = None,
 ) -> dict[str, object]:
     """Train Aviy Base on an explicitly authorized prepared English dataset."""
     for name, value, minimum in (
@@ -340,22 +346,38 @@ def pretrain_base_model(
         if not isinstance(workflow, dict) or workflow != workflow_metadata:
             raise ValueError("Checkpoint does not match this pretraining dataset or configuration")
 
-    report = train_steps(
-        model,
-        batches,
-        steps=steps,
-        learning_rate=learning_rate,
-        device_name=device_name,
-        seed=seed,
-        precision=precision,
-        checkpoint_path=checkpoint_path,
-        resume_from_checkpoint=resume_from_checkpoint,
-        scheduler_total_steps=scheduler_total_steps,
-        scheduler_warmup_steps=scheduler_warmup_steps,
-        minimum_learning_rate_ratio=minimum_learning_rate_ratio,
-        checkpoint_metadata=workflow_metadata,
-        execution_guard=execution_guard,
-    )
+    def run_training(expected_checkpoint_digest: str | None = None) -> dict[str, object]:
+        return train_steps(
+            model,
+            batches,
+            steps=steps,
+            learning_rate=learning_rate,
+            device_name=device_name,
+            seed=seed,
+            precision=precision,
+            checkpoint_path=checkpoint_path,
+            resume_from_checkpoint=resume_from_checkpoint,
+            scheduler_total_steps=scheduler_total_steps,
+            scheduler_warmup_steps=scheduler_warmup_steps,
+            minimum_learning_rate_ratio=minimum_learning_rate_ratio,
+            checkpoint_metadata=workflow_metadata,
+            execution_guard=execution_guard,
+            job_registry=job_registry,
+            expected_checkpoint_digest=expected_checkpoint_digest,
+        )
+
+    if job_registry is None:
+        report = run_training()
+    else:
+        coordinator = TrainingJobCoordinator(job_registry)
+        if resume_from_checkpoint is None:
+            report = coordinator.execute(execution_guard, run_training)
+        else:
+            report = coordinator.execute_resume(
+                execution_guard,
+                checkpoint_path=resume_from_checkpoint,
+                operation=run_training,
+            )
 
     report.update(
         {
