@@ -386,7 +386,7 @@ def pretrain_base_model(
     else:
         coordinator = TrainingJobCoordinator(job_registry)
         if resume_from_checkpoint is None:
-            report = coordinator.execute(execution_guard, run_training)
+            report = coordinator.execute(execution_guard, lambda: run_training())
         else:
             report = coordinator.execute_resume(
                 execution_guard,
