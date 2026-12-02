@@ -300,7 +300,6 @@ class ByteBPETokenizer:
             TrainingExecutionGuard,
             TrainingJobContract,
             TrainingJobCoordinator,
-            TrainingJobRegistry,
         )
 
         machine_authorized = is_training_authorization_handle(authorization) and not hasattr(
