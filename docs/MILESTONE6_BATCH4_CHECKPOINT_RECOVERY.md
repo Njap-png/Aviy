@@ -54,10 +54,10 @@ The registry is operational state, not an authenticity authority. HMAC authentic
 
 ## Acceptance criteria
 
-- [ ] Governed checkpoint metadata binds the exact immutable job contract.
-- [ ] HMAC and job identity are verified before any state restoration.
-- [ ] Generic unguarded restore rejects governed checkpoints.
-- [ ] Registry stores checkpoint digest, step, and contract identity.
-- [ ] Resume verification requires a paused job and revalidates checkpoint bytes, identity, progress, and live authorization.
-- [ ] Regression tests cover valid recovery, contract mismatch, missing guard, tampering, and revocation.
-- [ ] Full pytest, Ruff, and Pyright gates pass locally.
+- [x] Governed checkpoint metadata binds the exact immutable job contract.
+- [x] HMAC and job identity are verified before any state restoration.
+- [x] Generic unguarded restore rejects governed checkpoints.
+- [x] Registry stores checkpoint digest, step, and contract identity.
+- [x] Resume verification requires a paused job and revalidates checkpoint bytes, identity, progress, and live authorization.
+- [x] Regression tests cover valid recovery, contract mismatch, missing guard, tampering, and revocation.
+- [x] Full pytest, Ruff, and Pyright gates pass locally.
