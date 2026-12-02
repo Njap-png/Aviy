@@ -270,6 +270,17 @@ def test_machine_authorization_rejects_missing_or_duplicate_record_ids(
         seed=7,
         allow_unapproved_records=True,
     )
+    if not first_record_id:
+        # prepare_dataset supplies a content-derived fallback ID for legacy
+        # records; restore the source-level missing ID to exercise the
+        # machine-authorization boundary itself.
+        invalid_dataset = replace(
+            invalid_dataset,
+            records=(
+                replace(invalid_dataset.records[0], record_id=""),
+                *invalid_dataset.records[1:],
+            ),
+        )
 
     with pytest.raises(PermissionError, match="record IDs"):
         machine.issue(
