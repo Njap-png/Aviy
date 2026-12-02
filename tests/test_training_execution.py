@@ -721,7 +721,7 @@ def test_operator_pause_uses_expected_state_to_reject_races(tmp_path) -> None:
         expected_state="authorized_not_started",
         new_state="validating",
     )
-    with pytest.raises(ValueError, match="Illegal training lifecycle transition"):
+    with pytest.raises(ValueError, match="state changed concurrently"):
         registry.pause_for_operator(
             contract.job_id,
             expected_state="running",
