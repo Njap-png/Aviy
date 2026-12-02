@@ -282,6 +282,7 @@ class ByteBPETokenizer:
         vocabulary_size: int = 16384,
         minimum_pair_frequency: int = 2,
         authorization: object | None = None,
+        job_registry: object | None = None,
     ) -> ByteBPETokenizer:
         """Train only with a signed approval for this dataset and tokenizer config."""
         from aviy.training.authorization import (
@@ -292,7 +293,12 @@ class ByteBPETokenizer:
             training_configuration_fingerprint,
             validate_training_dataset,
         )
-        from aviy.training.execution import TrainingExecutionGuard, TrainingJobContract
+        from aviy.training.execution import (
+            TrainingExecutionGuard,
+            TrainingJobContract,
+            TrainingJobCoordinator,
+            TrainingJobRegistry,
+        )
 
         machine_authorized = is_training_authorization_handle(authorization) and not hasattr(
             authorization, "approval_id"
@@ -349,14 +355,23 @@ class ByteBPETokenizer:
             authorization=authorization,
             expected_scope=expected_scope,
         )
-        execution_guard.verify()
-        tokenizer = cls.train(
-            training_texts,
-            vocabulary_size=vocabulary_size,
-            minimum_pair_frequency=minimum_pair_frequency,
+        def build_tokenizer() -> ByteBPETokenizer:
+            execution_guard.verify()
+            tokenizer = cls.train(
+                training_texts,
+                vocabulary_size=vocabulary_size,
+                minimum_pair_frequency=minimum_pair_frequency,
+            )
+            execution_guard.verify()
+            return tokenizer
+
+        if job_registry is None:
+            return build_tokenizer()
+        if not isinstance(job_registry, TrainingJobRegistry):
+            raise TypeError("job_registry must be a TrainingJobRegistry")
+        return TrainingJobCoordinator(job_registry).execute(
+            execution_guard, build_tokenizer
         )
-        execution_guard.verify()
-        return tokenizer
 
     def encode(self, text: str) -> list[int]:
         """Encode text using a priority queue while preserving BPE merge order."""
