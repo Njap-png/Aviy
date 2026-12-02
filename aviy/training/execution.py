@@ -707,6 +707,26 @@ class TrainingJobRegistry:
                 raise
         return payload
 
+    def pause_for_operator(
+        self,
+        job_id: str,
+        *,
+        expected_state: Literal["running", "checkpointing"],
+        confirmed_process_stopped: bool,
+    ) -> TrainingJobRecord:
+        """Pause a job only after an operator explicitly confirms its process stopped.
+
+        The registry does not inspect process liveness. This assertion is an
+        operator responsibility and is protected by an expected-state update.
+        """
+        if confirmed_process_stopped is not True:
+            raise PermissionError("Explicit process-stopped confirmation is required")
+        return self.transition(
+            job_id,
+            expected_state=expected_state,
+            new_state="paused",
+        )
+
     def transition(
         self,
         job_id: str,
@@ -855,6 +875,77 @@ class TrainingJobCoordinator:
                         new_state="failed",
                         # Never persist exception messages, which may contain
                         # paths, credentials, or other sensitive values.
+                        failure_reason=reason,
+                    )
+            raise
+
+
+    def execute_resume(
+        self,
+        guard: TrainingExecutionGuard,
+        *,
+        checkpoint_path: str | Path,
+        operation: Callable[[str], _ResultT],
+    ) -> _ResultT:
+        """Resume one explicitly paused job from its registered verified checkpoint.
+
+        Checkpoint authentication, exact contract identity, progress binding, and
+        live authorization are checked before the operation can restore state.
+        The callback receives the registered digest for a second check at load.
+        """
+        contract = guard.contract
+        guard.verify()
+        payload = self.registry.verify_resume_checkpoint(
+            contract,
+            checkpoint_path=checkpoint_path,
+            guard=guard,
+        )
+        record = self.registry.get(contract.job_id)
+        if record is None or record.checkpoint_digest is None:
+            raise RuntimeError("Resume reservation lost its checkpoint registration")
+        if payload.get("step") != record.checkpoint_step:
+            raise ValueError("Verified resume checkpoint progress changed")
+        try:
+            self.registry.transition(
+                contract.job_id,
+                expected_state="validating",
+                new_state="queued",
+            )
+            guard.verify()
+            self.registry.transition(
+                contract.job_id,
+                expected_state="queued",
+                new_state="running",
+            )
+            result = operation(record.checkpoint_digest)
+            self.registry.transition(
+                contract.job_id,
+                expected_state="running",
+                new_state="evaluating",
+            )
+            guard.verify()
+            self.registry.transition(
+                contract.job_id,
+                expected_state="evaluating",
+                new_state="completed",
+            )
+            return result
+        except BaseException as exc:
+            with suppress(Exception):
+                current = self.registry.get(contract.job_id)
+                if (
+                    current is not None
+                    and "failed" in _ALLOWED_TRANSITIONS.get(current.state, frozenset())
+                ):
+                    reason = (
+                        f"{type(exc).__name__}: governed resume interrupted"
+                        if not isinstance(exc, Exception)
+                        else f"{type(exc).__name__}: governed resume failed"
+                    )
+                    self.registry.transition(
+                        contract.job_id,
+                        expected_state=current.state,
+                        new_state="failed",
                         failure_reason=reason,
                     )
             raise
