@@ -312,7 +312,9 @@ def test_pretraining_rechecks_authorization_before_each_optimizer_step(
     original_verify = execution_module.require_training_authorization
     calls = 0
 
-    def revoke_before_second_step(handle, *, expected_scope):
+    def revoke_before_second_step(
+        handle: object, *, expected_scope: execution_module.TrainingApprovalScope
+    ) -> dict[str, object]:
         nonlocal calls
         calls += 1
         if calls == 2:
