@@ -40,6 +40,10 @@ def _candidate_package(tmp_path: Path, source: dict[str, object], count: int = 2
             "text": f"Synthetic public reference passage number {index} for Aviy testing.",
             "language": "en",
             "script": "Latn",
+            "source_id": source["source_id"],
+            "source_uri": source["source_uri"],
+            "source_revision": source["revision"],
+            "license_id": source["license_id"],
         }
         for index in range(count)
     ]
@@ -55,8 +59,24 @@ def _candidate_package(tmp_path: Path, source: dict[str, object], count: int = 2
     }
     metadata_path = input_root / "source_metadata.json"
     metadata_path.write_text(json.dumps(metadata), encoding="utf-8")
+    original_file = input_root / "source.jsonl"
+    original_bytes = b'{"synthetic":"original source bytes"}\\n'
+    original_file.write_bytes(original_bytes)
     (run_root / "ingestion_report.json").write_text(
-        json.dumps({"ingestion_id": ingestion_id}), encoding="utf-8"
+        json.dumps({
+            "ingestion_id": ingestion_id,
+            "status": "INGESTED",
+            "original_file_preserved": True,
+            "production_source_registry_changed": False,
+            "records_approved_for_training": False,
+            "tokenizer_training_authorized": False,
+            "pretraining_authorized": False,
+            "training_started": False,
+            "original_filename": "source.jsonl",
+            "input_sha256": hashlib.sha256(original_bytes).hexdigest(),
+            "normalized_records_sha256": hashlib.sha256(original_records_path.read_bytes()).hexdigest(),
+        }),
+        encoding="utf-8",
     )
 
     candidates = []
@@ -67,7 +87,7 @@ def _candidate_package(tmp_path: Path, source: dict[str, object], count: int = 2
                 **item,
                 "source_id": source["source_id"],
                 "source_uri": source["source_uri"],
-                "dataset_revision": source["revision"],
+                "source_revision": source["revision"],
                 "license_id": source["license_id"],
                 "content_category": "reference",
                 "candidate_content_sha256": hashlib.sha256(text.encode()).hexdigest(),
@@ -94,6 +114,8 @@ def _candidate_package(tmp_path: Path, source: dict[str, object], count: int = 2
         "declared_license_id": source["license_id"],
         "input_records_sha256": hashlib.sha256(original_records_path.read_bytes()).hexdigest(),
         "source_metadata_sha256": hashlib.sha256(metadata_path.read_bytes()).hexdigest(),
+        "url_retrieval_provenance_present": False,
+        "url_retrieval_provenance": None,
         "counts": {"english_candidates": count},
         "outputs": {"english_candidates": "english_candidates.jsonl"},
         "output_sha256": {
