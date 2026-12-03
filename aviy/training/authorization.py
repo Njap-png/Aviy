@@ -209,9 +209,31 @@ def fingerprint_source_registry(path: str | Path, stage: TrainingStage) -> str:
 
 
 def fingerprint_corpus_manifest(
-    path: str | Path, *, source_registry: Mapping[str, Any]
+    path: str | Path,
+    *,
+    source_registry: Mapping[str, Any],
+    stage: TrainingStage | None = None,
+    candidate_root: str | Path = Path("data/candidate_reviews"),
+    source_registry_store_root: str | Path | None = None,
+    authentication: AuthenticationBackend | None = None,
 ) -> str:
     manifest, digest = _read_json_document(Path(path), "Corpus manifest")
+    if manifest.get("schema") == "aviy-prepared-corpus-manifest-v1":
+        if stage is None or source_registry_store_root is None or authentication is None:
+            raise PermissionError(
+                "Signed M7 corpus manifests require a requested stage, candidate root, "
+                "live source-registry store, and authentication backend."
+            )
+        from aviy.data_ingestion.training_manifest import verify_training_manifest
+
+        verified = verify_training_manifest(
+            path,
+            stage=stage,
+            candidate_root=candidate_root,
+            source_registry_store_root=source_registry_store_root,
+            authentication=authentication,
+        )
+        return verified["authority_fingerprint"]
     records = manifest.get("records")
     if (
         manifest.get("schema_version") != "1.0"
@@ -377,6 +399,8 @@ class TrainingApprovalAuthority:
         corpus_manifest: str | Path,
         evidence_root: str | Path,
         audit_head: str | Path,
+        candidate_root: str | Path = Path("data/candidate_reviews"),
+        source_registry_store_root: str | Path | None = None,
     ) -> None:
         secret = os.environ.get(APPROVAL_KEY_ENV)
         if not secret:
@@ -412,6 +436,11 @@ class TrainingApprovalAuthority:
         self.source_registry = Path(source_registry).expanduser().resolve()
         self.corpus_manifest = Path(corpus_manifest).expanduser().resolve()
         self.evidence_root = Path(evidence_root).expanduser().resolve()
+        self.candidate_root = Path(candidate_root).expanduser().resolve()
+        self.source_registry_store_root = (
+            Path(source_registry_store_root).expanduser().resolve()
+            if source_registry_store_root is not None else None
+        )
         self.audit_head = Path(audit_head).expanduser().absolute()
         if self.audit_head == self.database:
             raise ValueError("Audit head must be stored separately from the approval database.")
@@ -569,7 +598,12 @@ class TrainingApprovalAuthority:
         registry, _ = _read_json_document(self.source_registry, "Source registry")
         source_fingerprint = fingerprint_source_registry(self.source_registry, stage)
         manifest_fingerprint = fingerprint_corpus_manifest(
-            self.corpus_manifest, source_registry=registry
+            self.corpus_manifest,
+            source_registry=registry,
+            stage=stage,
+            candidate_root=self.candidate_root,
+            source_registry_store_root=self.source_registry_store_root,
+            authentication=self.authentication,
         )
         return TrainingApprovalScope(
             stage=stage,
@@ -660,7 +694,12 @@ class TrainingApprovalAuthority:
         registry, _ = _read_json_document(self.source_registry, "Source registry")
         current_source_fp = fingerprint_source_registry(self.source_registry, scope.stage)
         current_manifest_fp = fingerprint_corpus_manifest(
-            self.corpus_manifest, source_registry=registry
+            self.corpus_manifest,
+            source_registry=registry,
+            stage=scope.stage,
+            candidate_root=self.candidate_root,
+            source_registry_store_root=self.source_registry_store_root,
+            authentication=self.authentication,
         )
         if (
             current_source_fp != scope.source_registry_fingerprint
@@ -1099,7 +1138,12 @@ class TrainingApprovalAuthority:
                 fingerprint_source_registry(self.source_registry, expected_scope.stage)
                 != expected_scope.source_registry_fingerprint
                 or fingerprint_corpus_manifest(
-                    self.corpus_manifest, source_registry=registry
+                    self.corpus_manifest,
+                    source_registry=registry,
+                    stage=expected_scope.stage,
+                    candidate_root=self.candidate_root,
+                    source_registry_store_root=self.source_registry_store_root,
+                    authentication=self.authentication,
                 ) != expected_scope.corpus_manifest_fingerprint
             ):
                 raise PermissionError("Source registry or corpus manifest has changed.")
