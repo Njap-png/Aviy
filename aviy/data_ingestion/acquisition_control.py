@@ -15,13 +15,13 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from aviy.data_ingestion.service import _parse_records, intake_bytes
+from aviy.data_ingestion.source_registry import SourceRegistryError, SourceRegistryStore
 from aviy.data_ingestion.url_service import (
     MAX_DOWNLOAD_BYTES,
     SUPPORTED_SUFFIXES,
     _download,
     _normalized_hosts,
 )
-from aviy.data_ingestion.source_registry import SourceRegistryError, SourceRegistryStore
 from aviy.security.authentication import AuthenticationService
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
