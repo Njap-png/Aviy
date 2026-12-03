@@ -17,16 +17,15 @@ from typing import Any
 
 import torch
 
-from aviy.evaluation.trusted_evidence import (
-    verify_evaluation_evidence,
-    verify_training_evidence,
-)
-
 from aviy.evaluation.benchmarks import (
     BenchmarkSuite,
     normalize_for_comparison,
     run_benchmark,
     write_benchmark_report,
+)
+from aviy.evaluation.trusted_evidence import (
+    verify_evaluation_evidence,
+    verify_training_evidence,
 )
 from aviy.inference.generation import GenerationConfig
 from aviy.inference.runtime import (
