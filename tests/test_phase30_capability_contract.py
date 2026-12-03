@@ -143,11 +143,17 @@ def test_contract_binds_artifact_suite_scorer_and_generation(tmp_path):
 
     assert contract["format"] == "aviy-capability-benchmark-contract-v1"
     assert len(contract["contract_sha256"]) == 64
-    assert contract["model"]["model_sha256"]
-    assert contract["model"]["tokenizer_sha256"]
-    assert contract["model"]["model_config_sha256"]
-    assert contract["evaluation_dataset"]["suite_manifest_sha256"]
-    assert contract["scorer"]["id"] == "normalized_exact_match"
+    model = contract["model"]
+    dataset = contract["evaluation_dataset"]
+    scorer = contract["scorer"]
+    assert isinstance(model, dict)
+    assert isinstance(dataset, dict)
+    assert isinstance(scorer, dict)
+    assert model["model_sha256"]
+    assert model["tokenizer_sha256"]
+    assert model["model_config_sha256"]
+    assert dataset["suite_manifest_sha256"]
+    assert scorer["id"] == "normalized_exact_match"
     assert contract["seed"] == 17
     training_provenance = contract["training_provenance"]
     assert isinstance(training_provenance, dict)
