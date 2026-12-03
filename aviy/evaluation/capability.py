@@ -270,6 +270,13 @@ def build_benchmark_run_contract(
         training_evidence_path, evaluation_evidence_path, trust_roots,
         training_approval, training_scope, tokenizer_approval, tokenizer_scope,
     )):
+        assert training_evidence_path is not None
+        assert evaluation_evidence_path is not None
+        assert trust_roots is not None
+        assert training_approval is not None
+        assert training_scope is not None
+        assert tokenizer_approval is not None
+        assert tokenizer_scope is not None
         training_verification = verify_training_evidence(
             training_evidence_path,
             trust_roots=trust_roots,
