@@ -314,3 +314,38 @@ def test_rights_evidence_url_must_be_credential_free_https(tmp_path):
                     hashlib.sha256(b"evidence").hexdigest()
             },
         )
+
+
+def test_hold_decision_is_audited_but_does_not_pass_readiness(tmp_path):
+    ingestion_id, _ = _package(tmp_path)
+    root = tmp_path / "candidates"
+    _content_and_privacy_reviews(ingestion_id, root)
+    _record_rights(ingestion_id, root, decision="HOLD")
+    status = inspect_record_rights_reviews(
+        ingestion_id, candidate_root=root
+    )["record-1"]
+    assert status["review_status"] == "CURRENT"
+    assert status["decision"] == "HOLD"
+    result = assess_candidate_dataset_readiness(
+        ingestion_id, stage="tokenizer_training", candidate_root=root
+    )
+    assert result["all_record_pre_authorization_gates_passed"] is False
+    assert result["tokenizer_training_authorized"] is False
+
+
+def test_later_privacy_decision_invalidates_record_rights_decision(tmp_path):
+    ingestion_id, _ = _package(tmp_path)
+    root = tmp_path / "candidates"
+    _content_and_privacy_reviews(ingestion_id, root)
+    _record_rights(ingestion_id, root)
+    record_candidate_review_decision(
+        ingestion_id, "record-1", review_type="privacy",
+        decision="flag", reviewer="second-privacy-reviewer",
+        notes="New review requires follow-up.",
+        candidate_root=root,
+    )
+    status = inspect_record_rights_reviews(
+        ingestion_id, candidate_root=root
+    )["record-1"]
+    assert status["review_status"] == "STALE_OR_BLOCKED"
+    assert status["decision"] == "PENDING"
