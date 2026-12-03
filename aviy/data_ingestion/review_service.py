@@ -303,7 +303,7 @@ def inspect_candidate_review_queue(
         ingestion_id, candidate_root=candidate_root
     )
 
-    queue: list[dict[str, Any]] =
+    queue: list[dict[str, Any]] = []
     for filename in CANDIDATE_FILES[:2]:
         for record in candidates[filename]:
             record_id = record.get("record_id")
