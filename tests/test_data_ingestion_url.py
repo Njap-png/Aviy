@@ -163,14 +163,9 @@ def test_retrieval_provenance_exists_before_completion_report(
 
     monkeypatch.setattr(
         url_service,
-        "_resolve_url",
-        lambda url, hosts: ("https", "datasets.example.org", 443, ["93.184.216.34"]),
-    )
-    monkeypatch.setattr(
-        url_service,
         "_download",
         lambda url, allowed_hosts, timeout: (
-            (json.dumps({"text": PASSAGE}) + "\\n").encode(),
+            (json.dumps({"text": PASSAGE}) + "\n").encode(),
             url,
             "application/x-ndjson",
         ),
@@ -228,7 +223,7 @@ def test_duplicate_intake_adds_missing_retrieval_provenance(
         url_service,
         "_download",
         lambda url, allowed_hosts, timeout: (
-            (json.dumps({"text": PASSAGE}) + "\\n").encode(),
+            (json.dumps({"text": PASSAGE}) + "\n").encode(),
             url,
             "application/x-ndjson",
         ),
@@ -236,7 +231,7 @@ def test_duplicate_intake_adds_missing_retrieval_provenance(
 
     first = intake_bytes(
         "records.jsonl",
-        (json.dumps({"text": PASSAGE}) + "\\n").encode(),
+        (json.dumps({"text": PASSAGE}) + "\n").encode(),
         METADATA,
         storage_root=tmp_path / "storage",
     )
