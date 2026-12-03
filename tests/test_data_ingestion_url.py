@@ -9,8 +9,8 @@ import pytest
 
 from aviy.data_ingestion import url_service
 from aviy.data_ingestion.url_service import (
-    _normalized_hosts,
     _PinnedHTTPConnection,
+    _normalized_hosts,
     _resolve_url,
     _validate_url,
 )
