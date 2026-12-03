@@ -155,6 +155,7 @@ def test_contract_binds_artifact_suite_scorer_and_generation(tmp_path):
     assert model["tokenizer_sha256"]
     assert model["model_config_sha256"]
     assert dataset["suite_manifest_sha256"]
+    assert len(dataset["suite_content_sha256"]) == 64
     assert scorer["id"] == "normalized_exact_match"
     assert contract["seed"] == 17
     training_provenance = contract["training_provenance"]
@@ -193,3 +194,39 @@ def test_capability_execution_is_blocked_without_training_provenance(tmp_path):
 
     with pytest.raises(PermissionError, match="training provenance"):
         run_inference_benchmark(artifact, suite, manifest)
+
+
+def test_contract_fingerprint_changes_when_case_content_changes(tmp_path):
+    artifact = make_artifact(tmp_path)
+    suite = make_suite()
+    manifest = write_suite_manifest(tmp_path, suite)
+    original = build_benchmark_run_contract(artifact, suite, manifest)
+
+    changed_case = BenchmarkCase(
+        case_id="case-001",
+        dimension="language_generation",
+        prompt="A materially different prompt.",
+        expected="A different expected answer.",
+    )
+    changed_suite = BenchmarkSuite(
+        suite.name,
+        (changed_case, suite.cases[1]),
+    )
+    changed = build_benchmark_run_contract(artifact, changed_suite, manifest)
+
+    original_dataset = original["evaluation_dataset"]
+    changed_dataset = changed["evaluation_dataset"]
+    assert isinstance(original_dataset, dict)
+    assert isinstance(changed_dataset, dict)
+    assert original_dataset["suite_manifest_sha256"] == changed_dataset["suite_manifest_sha256"]
+    assert original_dataset["suite_content_sha256"] != changed_dataset["suite_content_sha256"]
+
+
+def test_preflight_fails_closed_for_non_object_manifest(tmp_path):
+    artifact = make_artifact(tmp_path)
+    (artifact / "manifest.json").write_text("[]", encoding="utf-8")
+
+    report = inspect_inference_artifact(artifact)
+
+    assert report["ready"] is False
+    assert report["blockers"] == ["artifact_manifest_invalid"]
