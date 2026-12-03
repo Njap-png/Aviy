@@ -175,6 +175,7 @@ def test_registry_detects_metadata_tampering(registry_state):
     with pytest.raises(SourceRegistryError, match="fingerprint"):
         registry.get_source("sample-source")
 
+
 def test_rights_review_record_tampering_is_detected(registry_state):
     registry, tokens = registry_state
     registry.register_source(metadata(), tokens["registrant"])
@@ -188,7 +189,8 @@ def test_rights_review_record_tampering_is_detected(registry_state):
 
 
 
-def test_retained_evidence_snapshot_tampering_is_detected(registry_state, tmp_path):
+
+def test_retained_evidence_snapshot_tampering_is_detected(registry_state):
     registry, tokens = registry_state
     registry.register_source(metadata(), tokens["registrant"])
     review(registry, tokens)
