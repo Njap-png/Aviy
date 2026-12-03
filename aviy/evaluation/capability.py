@@ -1,0 +1,330 @@
+"""Verified artifact preflight and provenance-bound model benchmark runs.
+
+This module deliberately separates software readiness from model capability:
+preflight never generates text, loads weights, or starts training.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import inspect
+import json
+import platform
+import sys
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any
+
+import torch
+
+from aviy.evaluation.benchmarks import (
+    BenchmarkSuite,
+    normalize_for_comparison,
+    run_benchmark,
+    write_benchmark_report,
+)
+from aviy.inference.generation import GenerationConfig
+from aviy.inference.runtime import (
+    MANIFEST_FILE,
+    MODEL_FILE,
+    TOKENIZER_FILE,
+    InferenceEngine,
+)
+from aviy.models.base_model import BaseModelConfig
+
+BENCHMARK_CONTRACT_FORMAT = "aviy-capability-benchmark-contract-v1"
+SUITE_MANIFEST_FORMAT = "aviy-benchmark-suite-v1"
+SCORER_ID = "normalized_exact_match"
+SCORER_VERSION = "1"
+
+
+def _sha256_bytes(value: bytes) -> str:
+    return hashlib.sha256(value).hexdigest()
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _canonical_json(value: object) -> str:
+    return json.dumps(
+        value,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        allow_nan=False,
+    )
+
+
+def _read_json_object(path: Path, description: str) -> dict[str, Any]:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"{description} is missing or invalid JSON") from exc
+    if not isinstance(value, dict):
+        raise ValueError(f"{description} must be a JSON object")
+    return value
+
+
+def inspect_inference_artifact(directory: str | Path) -> dict[str, object]:
+    """Read-only validation of the exported artifact's manifest and file hashes.
+
+    This does not deserialize model weights or run inference. It is therefore
+    suitable for an operator preflight before a separately approved evaluation.
+    """
+    root = Path(directory)
+    blockers: list[str] = []
+    if not root.is_dir():
+        return {
+            "ready": False,
+            "artifact_directory": str(root),
+            "blockers": ["artifact_directory_missing"],
+        }
+
+    manifest_path = root / MANIFEST_FILE
+    if not manifest_path.is_file():
+        return {
+            "ready": False,
+            "artifact_directory": str(root),
+            "blockers": ["artifact_manifest_missing"],
+        }
+
+    try:
+        manifest = _read_json_object(manifest_path, "Inference artifact manifest")
+    except ValueError:
+        return {
+            "ready": False,
+            "artifact_directory": str(root),
+            "blockers": ["artifact_manifest_invalid"],
+        }
+
+    if manifest.get("format") != "aviy-inference-artifact-v1":
+        blockers.append("unsupported_artifact_format")
+    if manifest.get("model_type") != "AviyBaseLM":
+        blockers.append("unsupported_model_type")
+    if manifest.get("tokenizer_format") != "aviy-byte-bpe-v1":
+        blockers.append("unsupported_tokenizer_format")
+    if manifest.get("model_initialization") != "random":
+        blockers.append("model_initialization_not_random")
+    if manifest.get("pretrained_weights") is not False:
+        blockers.append("pretrained_weights_policy_violation")
+
+    raw_config = manifest.get("model_config")
+    config_hash: str | None = None
+    if not isinstance(raw_config, dict):
+        blockers.append("model_config_missing_or_invalid")
+    else:
+        try:
+            config = BaseModelConfig(**raw_config)
+            config.validate()
+            config_hash = _sha256_bytes(_canonical_json(raw_config).encode("utf-8"))
+            if config.initialization != "random" or config.pretrained_weights:
+                blockers.append("model_config_initialization_policy_violation")
+        except (TypeError, ValueError):
+            blockers.append("model_config_invalid")
+
+    declared_files = manifest.get("files")
+    file_hashes: dict[str, str] = {}
+    if not isinstance(declared_files, dict):
+        blockers.append("artifact_file_hash_map_invalid")
+    else:
+        for filename in (MODEL_FILE, TOKENIZER_FILE):
+            expected = declared_files.get(filename)
+            if (
+                not isinstance(expected, str)
+                or len(expected) != 64
+                or any(char not in "0123456789abcdef" for char in expected)
+            ):
+                blockers.append(f"{filename}_hash_missing_or_invalid")
+                continue
+            file_path = root / filename
+            if not file_path.is_file():
+                blockers.append(f"{filename}_missing")
+                continue
+            actual = _sha256_file(file_path)
+            if actual != expected:
+                blockers.append(f"{filename}_hash_mismatch")
+            else:
+                file_hashes[filename] = actual
+
+    return {
+        "ready": not blockers,
+        "artifact_directory": str(root.resolve()),
+        "artifact_manifest_sha256": _sha256_file(manifest_path),
+        "model_config_sha256": config_hash,
+        "file_sha256": file_hashes,
+        "model_config": raw_config if isinstance(raw_config, dict) else None,
+        "blockers": blockers,
+        "preflight_loads_weights": False,
+        "preflight_runs_inference": False,
+    }
+
+
+def _validate_suite_manifest(
+    path: str | Path,
+    suite: BenchmarkSuite,
+) -> tuple[dict[str, Any], str]:
+    manifest_path = Path(path)
+    manifest = _read_json_object(manifest_path, "Benchmark suite manifest")
+    if manifest.get("format") != SUITE_MANIFEST_FORMAT:
+        raise ValueError("Unsupported benchmark suite manifest format")
+    if manifest.get("suite") != suite.name:
+        raise ValueError("Suite manifest name does not match the supplied suite")
+    expected_ids = [case.case_id for case in suite.cases]
+    if manifest.get("case_ids") != expected_ids:
+        raise ValueError("Suite manifest case IDs do not match the supplied suite")
+    if manifest.get("language") != "en":
+        raise ValueError("Only English evaluation suites are currently admitted")
+    if manifest.get("dataset_status") != "approved":
+        raise PermissionError("Evaluation dataset is not approved")
+    if manifest.get("rights_review_status") != "verified":
+        raise PermissionError("Evaluation dataset rights review is not verified")
+    if manifest.get("provenance_complete") is not True:
+        raise PermissionError("Evaluation dataset provenance is incomplete")
+    evidence = manifest.get("rights_evidence_reference")
+    reviewer = manifest.get("rights_reviewer")
+    reviewed_at = manifest.get("rights_reviewed_at")
+    if not all(isinstance(item, str) and item.strip() for item in (evidence, reviewer, reviewed_at)):
+        raise PermissionError("Evaluation dataset rights evidence is incomplete")
+    return manifest, _sha256_file(manifest_path)
+
+
+def _scorer_sha256() -> str:
+    source = inspect.getsource(normalize_for_comparison)
+    scorer_contract = (
+        "normalized_exact_match:v1\n"
+        "prediction_normalized_equals_expected_normalized\n"
+        + source
+    )
+    return _sha256_bytes(scorer_contract.encode("utf-8"))
+
+
+def build_benchmark_run_contract(
+    artifact_directory: str | Path,
+    suite: BenchmarkSuite,
+    suite_manifest_path: str | Path,
+    *,
+    generation: GenerationConfig | None = None,
+    seed: int = 42,
+    device: str = "cpu",
+) -> dict[str, object]:
+    """Build a hash-bound contract without loading model weights or generating."""
+    suite.validate(require_all_dimensions=False)
+    if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
+        raise ValueError("seed must be a non-negative integer")
+    if not isinstance(device, str) or not device.strip():
+        raise ValueError("device must be a non-empty string")
+
+    readiness = inspect_inference_artifact(artifact_directory)
+    if readiness.get("ready") is not True:
+        blockers = readiness.get("blockers")
+        raise PermissionError(f"Inference artifact is not ready: {blockers}")
+
+    suite_manifest, suite_hash = _validate_suite_manifest(suite_manifest_path, suite)
+    settings = generation or GenerationConfig()
+    settings.validate()
+    artifact_hashes = readiness.get("file_sha256")
+    model_config_hash = readiness.get("model_config_sha256")
+    if not isinstance(artifact_hashes, dict) or not isinstance(model_config_hash, str):
+        raise ValueError("Verified artifact fingerprints are incomplete")
+
+    contract: dict[str, object] = {
+        "format": BENCHMARK_CONTRACT_FORMAT,
+        "claim_type": "observed_model_output_not_general_capability_proof",
+        "model": {
+            "artifact_manifest_sha256": readiness["artifact_manifest_sha256"],
+            "model_sha256": artifact_hashes[MODEL_FILE],
+            "tokenizer_sha256": artifact_hashes[TOKENIZER_FILE],
+            "model_config_sha256": model_config_hash,
+            "model_type": "AviyBaseLM",
+        },
+        "evaluation_dataset": {
+            "suite": suite.name,
+            "suite_manifest_sha256": suite_hash,
+            "case_count": len(suite.cases),
+            "language": suite_manifest["language"],
+            "rights_review_status": suite_manifest["rights_review_status"],
+            "rights_evidence_reference": suite_manifest["rights_evidence_reference"],
+        },
+        "scorer": {
+            "id": SCORER_ID,
+            "version": SCORER_VERSION,
+            "sha256": _scorer_sha256(),
+            "interpretation": "normalized exact string match only",
+        },
+        "generation": asdict(settings),
+        "seed": seed,
+        "runtime": {
+            "python": sys.version.split()[0],
+            "platform": platform.platform(),
+            "torch": torch.__version__,
+            "requested_device": device,
+            "cuda_available": torch.cuda.is_available(),
+        },
+    }
+    contract["contract_sha256"] = _sha256_bytes(
+        _canonical_json(contract).encode("utf-8")
+    )
+    return contract
+
+
+def run_inference_benchmark(
+    artifact_directory: str | Path,
+    suite: BenchmarkSuite,
+    suite_manifest_path: str | Path,
+    *,
+    generation: GenerationConfig | None = None,
+    seed: int = 42,
+    device: str = "cpu",
+    repeatability_runs: int = 1,
+) -> dict[str, object]:
+    """Run a focused English suite against a verified exported Aviy model.
+
+    The only built-in scorer is normalized exact match. Results must not be
+    interpreted as broad reasoning, factuality, safety, or alignment scores.
+    """
+    settings = generation or GenerationConfig()
+    contract = build_benchmark_run_contract(
+        artifact_directory,
+        suite,
+        suite_manifest_path,
+        generation=settings,
+        seed=seed,
+        device=device,
+    )
+    engine = InferenceEngine.from_artifact(artifact_directory, device=device)
+    result = run_benchmark(
+        suite,
+        lambda prompt: engine.generate(prompt, settings),
+        seed=seed,
+        repeatability_runs=repeatability_runs,
+        require_all_dimensions=False,
+    )
+    report: dict[str, object] = {
+        "format": "aviy-capability-benchmark-report-v1",
+        "synthetic": False,
+        "claim_type": "observed_model_output_not_general_capability_proof",
+        "contract": contract,
+        "contract_sha256": contract["contract_sha256"],
+        "scoring_limitations": [
+            "normalized exact match only",
+            "does not establish reasoning quality",
+            "does not establish factuality or calibration",
+            "does not establish safety or instruction-following quality",
+            "does not establish statistical significance",
+        ],
+        "results": result,
+    }
+    report["report_sha256"] = _sha256_bytes(
+        _canonical_json(report).encode("utf-8")
+    )
+    return report
+
+
+def save_capability_report(report: dict[str, object], destination: str | Path) -> None:
+    """Write a capability report using deterministic key ordering."""
+    write_benchmark_report(report, destination)
