@@ -343,3 +343,37 @@ def test_readiness_is_read_only_for_real_evidence_package(
         m7_package["package"] / "rights_review_audit" / "events.jsonl"
     ).read_bytes() == audit_before
     assert m7_package["authority"].audit_history() == approval_events_before
+
+
+def test_source_registry_evidence_snapshot_tampering_blocks_scope(
+    m7_package: dict[str, Any],
+) -> None:
+    source_path = (
+        m7_package["store_root"] / "sources" / "m7_b7_synthetic_source.json"
+    )
+    document = json.loads(source_path.read_text(encoding="utf-8"))
+    snapshot = m7_package["store_root"] / document["rights_review"]["evidence"][0]["snapshot"]
+    snapshot.write_bytes(b"tampered source evidence")
+    with pytest.raises(PermissionError, match="evidence|snapshot"):
+        m7_package["authority"].build_scope(
+            stage="supervised_finetuning",
+            dataset_fingerprint="a" * 64,
+            tokenizer_fingerprint="b" * 64,
+            training_configuration={"optimizer": "synthetic"},
+        )
+
+
+def test_manifest_signature_tampering_fails_closed(
+    m7_package: dict[str, Any],
+) -> None:
+    document = json.loads(m7_package["manifest_path"].read_text(encoding="utf-8"))
+    document["signature"] = "0" * 64
+    m7_package["manifest_path"].write_text(json.dumps(document), encoding="utf-8")
+    with pytest.raises(PermissionError, match="signature|manifest"):
+        verify_training_manifest(
+            m7_package["manifest_path"],
+            stage="supervised_finetuning",
+            candidate_root=m7_package["candidate_root"],
+            source_registry_store_root=m7_package["store_root"],
+            authentication=m7_package["authentication"],
+        )
