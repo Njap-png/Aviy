@@ -1,7 +1,7 @@
 from __future__ import annotations
 
+import json
 import socket
-from typing import cast
 
 import pytest
 
@@ -102,6 +102,7 @@ def test_http_connection_uses_pinned_ip_without_resolving_hostname(monkeypatch):
     def fake_create_connection(address, timeout, source_address):
         captured["address"] = address
         captured["timeout"] = timeout
+        captured["source_address"] = source_address
         return FakeSocket()
 
     monkeypatch.setattr(
@@ -128,3 +129,116 @@ def test_rejects_non_global_ipv6_literal():
     hosts = _normalized_hosts(["::1"])
     with pytest.raises(ValueError, match="non-public IP"):
         _resolve_url("https://[::1]/records.jsonl", hosts)
+
+
+METADATA = {
+    "source_id": "synthetic_url_test",
+    "source_name": "Synthetic URL test",
+    "source_uri": "https://datasets.example.org/records.jsonl",
+    "revision": "test-v1",
+    "license_id": "CC0-1.0",
+    "license_evidence_uri": "https://datasets.example.org/license",
+    "terms_uri": "https://datasets.example.org/terms",
+    "attribution_text": "Synthetic test material.",
+    "rights_scope": "dataset_and_contents",
+    "underlying_rights_status": "covered",
+    "language": "en",
+    "script": "Latn",
+}
+
+PASSAGE = (
+    "Synthetic educational material for verifying atomic Aviy URL retrieval "
+    "provenance publication without granting training approval."
+)
+
+
+def test_retrieval_provenance_exists_before_completion_report(
+    tmp_path,
+    monkeypatch,
+):
+    from aviy.data_ingestion import service
+
+    monkeypatch.setattr(
+        url_service,
+        "_download",
+        lambda url, allowed_hosts, timeout: (
+            (json.dumps({"text": PASSAGE}) + "\\n").encode(),
+            url,
+            "application/x-ndjson",
+        ),
+    )
+    monkeypatch.setattr(
+        service,
+        "run_batch",
+        lambda *args, **kwargs: {"status": "COMPLETED"},
+    )
+
+    original_atomic_json = service._atomic_json
+    publication_checks = []
+
+    def checked_atomic_json(path, value):
+        if path.name == "ingestion_report.json":
+            provenance = path.parent / "url_retrieval_provenance.json"
+            publication_checks.append(provenance.is_file())
+        original_atomic_json(path, value)
+
+    monkeypatch.setattr(service, "_atomic_json", checked_atomic_json)
+
+    result = url_service.download_and_intake(
+        "https://datasets.example.org/records.jsonl",
+        METADATA,
+        allowed_hosts=["datasets.example.org"],
+        storage_root=tmp_path / "storage",
+    )
+
+    run_dir = tmp_path / "storage" / "runs" / result["ingestion"]["ingestion_id"]
+    provenance_path = run_dir / "url_retrieval_provenance.json"
+    provenance = json.loads(provenance_path.read_text(encoding="utf-8"))
+
+    assert publication_checks == [True]
+    assert provenance["public_domain_status"] == "UNVERIFIED"
+    assert provenance["legal_rights_independently_verified"] is False
+    assert provenance["pretraining_authorized"] is False
+    assert provenance["tokenizer_training_authorized"] is False
+    assert provenance["training_started"] is False
+    assert result["ingestion"]["records_approved_for_training"] is False
+
+
+def test_duplicate_intake_adds_missing_retrieval_provenance(
+    tmp_path,
+    monkeypatch,
+):
+    from aviy.data_ingestion.service import intake_bytes
+
+    monkeypatch.setattr(
+        url_service,
+        "_download",
+        lambda url, allowed_hosts, timeout: (
+            (json.dumps({"text": PASSAGE}) + "\\n").encode(),
+            url,
+            "application/x-ndjson",
+        ),
+    )
+
+    first = intake_bytes(
+        "records.jsonl",
+        (json.dumps({"text": PASSAGE}) + "\\n").encode(),
+        METADATA,
+        storage_root=tmp_path / "storage",
+    )
+    result = url_service.download_and_intake(
+        "https://datasets.example.org/records.jsonl",
+        METADATA,
+        allowed_hosts=["datasets.example.org"],
+        storage_root=tmp_path / "storage",
+    )
+
+    sidecar = (
+        tmp_path
+        / "storage"
+        / "runs"
+        / first["ingestion_id"]
+        / "url_retrieval_provenance.json"
+    )
+    assert result["ingestion"]["duplicate_submission"] is True
+    assert sidecar.is_file()

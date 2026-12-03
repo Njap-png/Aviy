@@ -146,6 +146,7 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
     ) -> None:
         super().__init__(host, port=port, timeout=timeout, context=context)
         self._pinned_ip = pinned_ip
+        self._tls_server_name = host.strip("[]")
 
     def connect(self) -> None:
         raw_socket = socket.create_connection(
@@ -156,7 +157,7 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
         try:
             self.sock = self._context.wrap_socket(
                 raw_socket,
-                server_hostname=self.host,
+                server_hostname=self._tls_server_name,
             )
         except BaseException:
             raw_socket.close()
@@ -182,9 +183,10 @@ def _download(
             target = f"{target}?{parsed.query}"
 
         pinned_ip = addresses[0]
+        connection_host = f"[{hostname}]" if ":" in hostname else hostname
         if scheme == "https":
             connection: http.client.HTTPConnection = _PinnedHTTPSConnection(
-                hostname,
+                connection_host,
                 port,
                 pinned_ip,
                 timeout,
@@ -192,7 +194,7 @@ def _download(
             )
         else:
             connection = _PinnedHTTPConnection(
-                hostname,
+                connection_host,
                 port,
                 pinned_ip,
                 timeout,
@@ -215,7 +217,6 @@ def _download(
 
             if response.status in {301, 302, 303, 307, 308}:
                 location = response.getheader("Location")
-                response.read()
                 if not location:
                     raise ValueError("Redirect response did not include Location.")
                 if redirect_number >= MAX_REDIRECTS:
