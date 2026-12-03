@@ -10,8 +10,8 @@ M7-B3 replaces caller-supplied acquisition metadata with an administrator-contro
 - New sources begin `UNREVIEWED` and cannot be used by governed acquisition.
 - A separate administrator identity must review a source; the registrant cannot approve their own registration.
 - An approval review must retain byte snapshots for both the declared license-evidence URI and terms URI. The caller supplies those bytes; the registry verifies their SHA-256 against the supplied expected digests and stores content-addressed snapshots.
-- Review decisions are `APPROVE_SCOPE`, `HOLD`, `REJECT`, or `CONFLICT`. Only `APPROVE_SCOPE` enables acquisition. Hold, rejection, conflict, missing review, or mismatched source URI/revision fail closed.
-- Registry metadata and review state have canonical SHA-256 fingerprints for corruption detection. Protect registry and evidence directories with restrictive host ACLs; these hashes are not a substitute for an external signed audit log.
+- Review decisions are `APPROVE_SCOPE`, `HOLD`, `REJECT`, or `CONFLICT`. Only `APPROVE_SCOPE` enables acquisition. Every decision is retained in review history; a later hold, rejection, or conflict revokes acquisition eligibility. Missing review or mismatched source URI/revision also fails closed.
+- Registry metadata and the complete review history have canonical SHA-256 fingerprints for corruption detection. Retained evidence snapshots are rehashed on every registry read. Protect registry and evidence directories with restrictive host ACLs; these hashes are not a substitute for an external signed audit log.
 
 ## Rights and training boundaries
 
