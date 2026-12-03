@@ -22,6 +22,7 @@ from aviy.data_ingestion.url_service import (
     _normalized_hosts,
 )
 from aviy.security.authentication import AuthenticationService
+from aviy.data_ingestion.source_registry import SourceRegistryError, SourceRegistryStore
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
@@ -370,7 +371,7 @@ class AcquisitionControlStore:
         run_id: str,
         item_index: int,
         *,
-        source_metadata: dict[str, Any],
+        source_registry: SourceRegistryStore,
         token: str,
         storage_root: str | Path,
         timeout: int = 30,
@@ -382,8 +383,8 @@ class AcquisitionControlStore:
         are verified before intake.
         """
         self._admin(token)
-        if not isinstance(source_metadata, dict):
-            raise AcquisitionError("Registered source metadata must be an object.")
+        if not isinstance(source_registry, SourceRegistryStore):
+            raise AcquisitionError("A trusted SourceRegistryStore is required.")
         if not isinstance(timeout, int) or isinstance(timeout, bool) or not 1 <= timeout <= 120:
             raise AcquisitionError("Timeout must be between 1 and 120 seconds.")
         if not re.fullmatch(r"[0-9a-f]{32}", run_id) or type(item_index) is not int or item_index < 0:
@@ -405,13 +406,13 @@ class AcquisitionControlStore:
             allowed_hosts = _normalized_hosts(policy["allowed_hosts"])
 
         url = item["url"]
-        if (
-            source_metadata.get("source_id") != item["source_id"]
-            or source_metadata.get("source_uri") != url
-            or source_metadata.get("revision") != item["revision"]
-        ):
-            self._fail_item(run_id, item_index, token, "registered_source_metadata_mismatch")
-            raise AcquisitionError("Registered source metadata does not match manifest.")
+        try:
+            source_metadata = source_registry.resolve_for_acquisition(
+                item["source_id"], source_uri=url, revision=item["revision"]
+            )
+        except SourceRegistryError as exc:
+            self._fail_item(run_id, item_index, token, "source_registry_or_rights_review_blocked")
+            raise AcquisitionError("Source registry or independent rights review blocked acquisition.") from exc
         filename = Path(urlsplit(url).path).name
         suffix = Path(filename).suffix.lower()
         if not filename or suffix not in SUPPORTED_SUFFIXES or suffix.lstrip(".") != item["file_format"]:
@@ -488,29 +489,25 @@ class AcquisitionControlStore:
         self,
         run_id: str,
         *,
-        source_metadata_by_id: dict[str, dict[str, Any]],
+        source_registry: SourceRegistryStore,
         token: str,
         storage_root: str | Path,
         timeout: int = 30,
     ) -> dict[str, Any]:
         """Execute pending entries sequentially; completed entries are resumable."""
         self._admin(token)
-        if not isinstance(source_metadata_by_id, dict):
-            raise AcquisitionError("Source metadata mapping must be an object.")
+        if not isinstance(source_registry, SourceRegistryStore):
+            raise AcquisitionError("A trusted SourceRegistryStore is required.")
         run = self.get_run(run_id)
         if run["status"] == "FAILED":
             raise AcquisitionError("Failed acquisition runs are terminal.")
         for index, item in enumerate(run["items"]):
             if item["status"] == "COMPLETED":
                 continue
-            metadata = source_metadata_by_id.get(item["source_id"])
-            if not isinstance(metadata, dict):
-                self._fail_item(run_id, index, token, "registered_source_metadata_missing")
-                raise AcquisitionError("Registered metadata is missing for a manifest source.")
             self.execute_item(
                 run_id,
                 index,
-                source_metadata=metadata,
+                source_registry=source_registry,
                 token=token,
                 storage_root=storage_root,
                 timeout=timeout,
