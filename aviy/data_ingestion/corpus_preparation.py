@@ -477,7 +477,8 @@ def verify_signed_corpus_manifest(
         ingestion_id, candidate_root=candidate_root,
         seed=seed_value, ratios=ratios,
     )
-    if _canonical(current) != _canonical(body | {"key_id": key_id, "signature_algorithm": "HMAC-SHA256"}):
+    payload_body = {name: value for name, value in body.items() if name not in {"key_id", "signature_algorithm"}}
+    if _canonical(current) != _canonical(payload_body):
         raise CorpusPreparationError("Manifest is stale or no longer matches current evidence.")
     return {
         "status": "SIGNED_CORPUS_MANIFEST_VERIFIED",
