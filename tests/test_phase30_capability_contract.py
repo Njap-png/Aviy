@@ -102,7 +102,7 @@ def test_preflight_detects_weight_tampering(tmp_path):
 
     report = inspect_inference_artifact(artifact)
     assert report["ready"] is False
-    assert "model.pt_hash_mismatch" in report["blockers"]
+    assert report["blockers"] == ["model.pt_hash_mismatch"]
 
 
 def test_focused_suite_validation_does_not_require_all_dimensions():
