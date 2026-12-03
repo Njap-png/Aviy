@@ -14,6 +14,10 @@ from aviy.data_ingestion.record_rights import (
 )
 from aviy.data_ingestion.service import intake_bytes, intake_file, read_history
 from aviy.data_ingestion.source_registry import SourceRegistryError, SourceRegistryStore
+from aviy.data_ingestion.training_manifest import (
+    inspect_training_readiness,
+    verify_training_manifest,
+)
 
 __all__ = [
     "CorpusPreparationError",
@@ -25,8 +29,10 @@ __all__ = [
     "inspect_record_rights_reviews",
     "intake_bytes",
     "intake_file",
+    "inspect_training_readiness",
     "read_candidate_rights_audit",
     "read_history",
     "record_candidate_rights_review",
     "verify_signed_corpus_manifest",
+    "verify_training_manifest",
 ]
