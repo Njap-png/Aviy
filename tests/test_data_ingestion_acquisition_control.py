@@ -296,6 +296,67 @@ def test_execute_run_holds_unreviewed_registry_source_before_download(tmp_path, 
     assert not (tmp_path / "ingestion").exists()
 
 
+
+def test_execute_run_rechecks_rights_review_before_intake(tmp_path, monkeypatch, state):
+    store, admin, _ = state
+    url = "https://datasets.example.org/one.jsonl"
+    payload = (
+        json.dumps({
+            "text": (
+                "Synthetic educational text used to test source rights review "
+                "revalidation immediately before Aviy ingestion."
+            )
+        }) + "\\n"
+    ).encode()
+    item = ManifestEntry(
+        "source-one",
+        url,
+        "revision-abc123",
+        hashlib.sha256(payload).hexdigest(),
+        len(payload),
+        "jsonl",
+        1,
+    )
+    store.save_policy(policy(), admin)
+    store.save_manifest(AcquisitionManifest("review-change", "1", (item,)), admin)
+    run = store.create_run("review-change", "1", admin)
+    registry = _approved_registry(tmp_path, store, admin, url)
+    reviewer = store.authentication.authenticate(
+        "rights-reviewer", "Strong-review-password-456"
+    )
+
+    def download_then_hold(requested_url, allowed_hosts, timeout):
+        metadata = _execution_metadata(url)
+        evidence = {
+            metadata["license_evidence_uri"]: b"synthetic license evidence snapshot",
+            metadata["terms_uri"]: b"synthetic terms evidence snapshot",
+        }
+        registry.record_rights_review(
+            "source-one",
+            token=reviewer,
+            decision="HOLD",
+            rights_basis="OPEN_LICENSE_CLAIM",
+            jurisdiction="Kenya",
+            underlying_works_scope="Synthetic test fixture; dataset and underlying content.",
+            rationale="The reviewer identified a conflict requiring further evidence review.",
+            evidence=evidence,
+            expected_sha256={uri: hashlib.sha256(data).hexdigest() for uri, data in evidence.items()},
+        )
+        return payload, requested_url, "application/x-ndjson"
+
+    monkeypatch.setattr(acquisition_control, "_download", download_then_hold)
+    with pytest.raises(AcquisitionError, match="rights review changed"):
+        store.execute_run(
+            run["run_id"],
+            source_registry=registry,
+            token=admin,
+            storage_root=tmp_path / "ingestion",
+        )
+    failed = store.get_run(run["run_id"])
+    assert failed["status"] == "FAILED"
+    assert not (tmp_path / "ingestion").exists()
+
+
 def test_create_run_rejects_tampered_manifest(state):
     store, admin, _ = state
     store.save_policy(policy(), admin)
