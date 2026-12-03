@@ -4,8 +4,12 @@ import json
 import pytest
 
 from aviy.data_ingestion.acquisition_control import (
-    AcquisitionControlStore, AcquisitionError, AcquisitionLimits,
-    AcquisitionManifest, AcquisitionPolicy, ManifestEntry,
+    AcquisitionControlStore,
+    AcquisitionError,
+    AcquisitionLimits,
+    AcquisitionManifest,
+    AcquisitionPolicy,
+    ManifestEntry,
 )
 from aviy.security.authentication import AuthenticationService, AuthorizationError
 

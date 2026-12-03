@@ -280,8 +280,6 @@ class AcquisitionControlStore:
         path = self.run_dir / f"{run_id}.json"
         with self._lock:
             run = self._read_run(path)
-            if run["status"] in {"FAILED", "COMPLETED"}:
-                raise AcquisitionError("Terminal run cannot be modified.")
             try:
                 item = run["items"][item_index]
             except IndexError as exc:
@@ -290,6 +288,8 @@ class AcquisitionControlStore:
                 if item["actual_sha256"] == actual_sha256 and item["actual_bytes"] == actual_bytes:
                     return run
                 raise AcquisitionError("Completed item cannot be replaced.")
+            if run["status"] in {"FAILED", "COMPLETED"}:
+                raise AcquisitionError("Terminal run cannot be modified.")
             mismatch = actual_sha256 != item["expected_sha256"] or actual_bytes != item["expected_bytes"]
             if mismatch:
                 item["status"] = "FAILED"
