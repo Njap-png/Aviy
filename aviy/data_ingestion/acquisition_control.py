@@ -441,6 +441,18 @@ class AcquisitionControlStore:
             if active_policy["fingerprint"] != run["policy_fingerprint"]:
                 self._fail_item(run_id, item_index, token, "active_policy_changed_during_retrieval")
                 raise AcquisitionError("Active acquisition policy changed before intake.")
+            try:
+                active_source_entry = source_registry.resolve_entry_for_acquisition(
+                    item["source_id"], source_uri=url, revision=item["revision"]
+                )
+            except SourceRegistryError as exc:
+                self._fail_item(run_id, item_index, token, "source_registry_review_changed_during_retrieval")
+                raise AcquisitionError("Source registry or rights review changed before intake.") from exc
+            if active_source_entry["record_fingerprint"] != source_entry["record_fingerprint"]:
+                self._fail_item(run_id, item_index, token, "source_registry_record_changed_during_retrieval")
+                raise AcquisitionError("Source registry record changed before intake.")
+            source_entry = active_source_entry
+            source_metadata = source_entry["metadata"]
 
             provenance = {
                 "schema_version": "1.0",
