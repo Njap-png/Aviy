@@ -142,7 +142,9 @@ def test_contract_binds_artifact_suite_scorer_and_generation(tmp_path):
     )
 
     assert contract["format"] == "aviy-capability-benchmark-contract-v1"
-    assert len(contract["contract_sha256"]) == 64
+    contract_hash = contract["contract_sha256"]
+    assert isinstance(contract_hash, str)
+    assert len(contract_hash) == 64
     model = contract["model"]
     dataset = contract["evaluation_dataset"]
     scorer = contract["scorer"]
