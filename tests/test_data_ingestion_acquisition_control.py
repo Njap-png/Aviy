@@ -235,3 +235,20 @@ def test_execute_run_hash_mismatch_never_calls_intake(tmp_path, monkeypatch, sta
     assert failed["status"] == "FAILED"
     assert failed["items"][0]["status"] == "FAILED"
     assert not (tmp_path / "ingestion").exists()
+
+
+
+def test_create_run_rejects_tampered_manifest(state):
+    store, admin, _ = state
+    store.save_policy(policy(), admin)
+    store.save_manifest(
+        AcquisitionManifest("tampered", "1", (entry(),)),
+        admin,
+    )
+    manifest_path = store.manifest_dir / "tampered-1.json"
+    document = json.loads(manifest_path.read_text(encoding="utf-8"))
+    document["entries"][0]["url"] = "https://datasets.example.org/other.jsonl"
+    manifest_path.write_text(json.dumps(document), encoding="utf-8")
+
+    with pytest.raises(AcquisitionError, match="Manifest fingerprint"):
+        store.create_run("tampered", "1", admin)

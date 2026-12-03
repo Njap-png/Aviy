@@ -254,6 +254,19 @@ class AcquisitionControlStore:
                 policy = self.load_policy()
             except (OSError, json.JSONDecodeError) as exc:
                 raise AcquisitionError("Manifest or active policy is missing or corrupt.") from exc
+            expected_manifest_fingerprint = _fingerprint(
+                {
+                    "manifest_id": manifest.get("manifest_id"),
+                    "version": manifest.get("version"),
+                    "entries": manifest.get("entries"),
+                }
+            )
+            if (
+                manifest.get("manifest_id") != manifest_id
+                or manifest.get("version") != version
+                or manifest.get("fingerprint") != expected_manifest_fingerprint
+            ):
+                raise AcquisitionError("Manifest fingerprint mismatch or identity tampering.")
             if manifest.get("policy_fingerprint") != policy.get("fingerprint"):
                 raise AcquisitionError("Manifest was created under a different policy.")
             run_id = hashlib.sha256(f"{manifest_id}:{version}:{manifest['fingerprint']}".encode()).hexdigest()[:32]
