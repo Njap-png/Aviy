@@ -133,6 +133,8 @@ class SourceRegistryStore:
         return document
 
     def _read(self, path: Path) -> dict[str, Any]:
+        if self.sources_dir.is_symlink() or self.evidence_dir.is_symlink():
+            raise SourceRegistryError("Registry and evidence directories cannot be symlinks.")
         if path.is_symlink():
             raise SourceRegistryError("Source registry entries cannot be symlinks.")
         try:
@@ -239,6 +241,8 @@ class SourceRegistryStore:
             for uri, data in sorted(evidence.items()):
                 digest = hashes[uri]
                 target = self.evidence_dir / digest[:2] / f"{digest}.evidence"
+                if self.evidence_dir.is_symlink() or target.parent.is_symlink():
+                    raise SourceRegistryError("Evidence directories cannot be symlinks.")
                 target.parent.mkdir(parents=True, exist_ok=True)
                 if target.is_symlink():
                     raise SourceRegistryError("Evidence snapshot path cannot be a symlink.")
@@ -308,6 +312,8 @@ class SourceRegistryStore:
 
     def list_sources(self) -> list[dict[str, Any]]:
         with self._lock:
+            if self.sources_dir.is_symlink():
+                raise SourceRegistryError("Source registry directory cannot be a symlink.")
             if not self.sources_dir.exists():
                 return []
             return [self._read(path) for path in sorted(self.sources_dir.glob("*.json"))]
