@@ -107,7 +107,9 @@ def verify_training_manifest(
         event_hash = record.get("record_rights_event_sha256")
         event = events_by_id.get(event_id)
         if (
-            not isinstance(event, dict)
+            not isinstance(event_id, str)
+            or not isinstance(event_hash, str)
+            or not isinstance(event, dict)
             or event.get("event_sha256") != event_hash
             or event.get("decision") != "APPROVE_SCOPE"
             or event.get("source_id") != source_id
