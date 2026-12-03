@@ -51,6 +51,8 @@ A later content or privacy decision invalidates the previous rights decision. A 
 
 The report always sets `records_approved_for_training=false`, `tokenizer_training_authorized=false`, `pretraining_authorized=false`, and `training_started=false`. A passing pre-authorization assessment is not a training permit. The existing signed, fingerprint-bound training authority remains mandatory at the training boundary.
 
+**Integration boundary:** this candidate-package assessment is not yet consumed automatically by `TrainingApprovalAuthority` or embedded into the production corpus manifest. Do not treat it as formal training authorization or use a passing result to bypass the existing authority. A subsequent integration milestone must carry the exact record-rights event references into the corpus manifest and verify those events at the training boundary before this evidence can participate in a formal training approval.
+
 ## Security and legal limits
 
 Evidence bytes are supplied by the operator. The code verifies the retained snapshot against the supplied digest; it does not fetch or authenticate the evidence URL, determine the legal effect of a document, identify every underlying work, or decide whether the reviewer's legal conclusion is correct. Reviewer names in this evidence-only workflow are declarations, not authenticated identities. Use qualified independent reviewers and protect candidate packages with restrictive host ACLs.
