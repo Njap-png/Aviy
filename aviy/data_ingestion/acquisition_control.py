@@ -288,12 +288,27 @@ class AcquisitionControlStore:
             raise AcquisitionError("Invalid run state.")
         return run
 
-    def update_item(self, run_id: str, item_index: int, *, actual_sha256: str, actual_bytes: int, token: str) -> dict[str, Any]:
+    def update_item(
+        self,
+        run_id: str,
+        item_index: int,
+        *,
+        actual_sha256: str,
+        actual_bytes: int,
+        token: str,
+        ingestion_id: str | None = None,
+    ) -> dict[str, Any]:
         actor = self._admin(token)
         if not re.fullmatch(r"[0-9a-f]{32}", run_id) or type(item_index) is not int or item_index < 0:
             raise AcquisitionError("Invalid run identity or item index.")
         if not _SHA256.fullmatch(actual_sha256) or type(actual_bytes) is not int or actual_bytes <= 0:
             raise AcquisitionError("Invalid retrieved content evidence.")
+        if ingestion_id is not None:
+            try:
+                if str(__import__("uuid").UUID(ingestion_id)) != ingestion_id:
+                    raise ValueError
+            except (ValueError, TypeError, AttributeError) as exc:
+                raise AcquisitionError("Invalid ingestion ID.") from exc
         path = self.run_dir / f"{run_id}.json"
         with self._lock:
             run = self._read_run(path)
@@ -316,6 +331,8 @@ class AcquisitionControlStore:
                 item["status"] = "COMPLETED"
                 item["actual_sha256"] = actual_sha256
                 item["actual_bytes"] = actual_bytes
+                if ingestion_id is not None:
+                    item["ingestion_id"] = ingestion_id
                 run["status"] = "COMPLETED" if all(x["status"] == "COMPLETED" for x in run["items"]) else "IN_PROGRESS"
             run["updated_by"] = actor
             run["updated_at"] = datetime.now(UTC).isoformat()
@@ -457,15 +474,9 @@ class AcquisitionControlStore:
                 actual_sha256=actual_sha256,
                 actual_bytes=actual_bytes,
                 token=token,
+                ingestion_id=ingestion["ingestion_id"],
             )
-            with self._lock:
-                path = self.run_dir / f"{run_id}.json"
-                current = self._read_run(path)
-                current["items"][item_index]["ingestion_id"] = ingestion["ingestion_id"]
-                current["updated_by"] = actor
-                current["updated_at"] = datetime.now(UTC).isoformat()
-                _atomic_json(path, current)
-                return current
+            return self.get_run(run_id)
         except AcquisitionError:
             raise
         except (OSError, ValueError, TypeError, RuntimeError) as exc:
