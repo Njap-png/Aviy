@@ -297,8 +297,13 @@ def inspect_candidate_review_queue(
     source = registry.get(source_id) if source_id is not None else None
     events = _read_events(package)
     latest = _latest_decisions(events)
+    from aviy.data_ingestion.record_rights import inspect_record_rights_reviews
 
-    queue: list[dict[str, Any]] = []
+    rights_reviews = inspect_record_rights_reviews(
+        ingestion_id, candidate_root=candidate_root
+    )
+
+    queue: list[dict[str, Any]] =
     for filename in CANDIDATE_FILES[:2]:
         for record in candidates[filename]:
             record_id = record.get("record_id")
@@ -325,6 +330,13 @@ def inspect_candidate_review_queue(
                 "content_reviewer": content.get("reviewer") if content else None,
                 "privacy_decision": privacy.get("decision") if privacy else "PENDING",
                 "privacy_reviewer": privacy.get("reviewer") if privacy else None,
+                "rights_decision": rights_reviews[record_id]["decision"],
+                "rights_review_status": rights_reviews[record_id]["review_status"],
+                "rights_reviewer": rights_reviews[record_id]["reviewer"],
+                "rights_basis": rights_reviews[record_id]["rights_basis"],
+                "rights_jurisdiction": rights_reviews[record_id]["jurisdiction"],
+                "rights_evidence": rights_reviews[record_id]["evidence"],
+                "public_domain_status": "UNVERIFIED",
                 "candidate_approved_for_training": False,
             })
 
