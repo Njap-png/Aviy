@@ -88,10 +88,11 @@ class SourceRegistryStore:
             raise SourceRegistryError("Source metadata must be an object.")
         checked = dict(metadata)
         try:
-            if len(_canonical(checked)) > 64 * 1024:
-                raise SourceRegistryError("Source metadata exceeds the 64 KiB registry limit.")
+            encoded_metadata = _canonical(checked)
         except (TypeError, ValueError) as exc:
             raise SourceRegistryError("Source metadata must be finite JSON-compatible data.") from exc
+        if len(encoded_metadata) > 64 * 1024:
+            raise SourceRegistryError("Source metadata exceeds the 64 KiB registry limit.")
         issues = evaluate_source_metadata(checked)
         if issues:
             raise SourceRegistryError("Source metadata validation failed: " + "; ".join(issues))
@@ -110,6 +111,7 @@ class SourceRegistryStore:
             "created_by": actor,
             "created_at": datetime.now(UTC).isoformat(),
             "rights_review": None,
+            "rights_review_history": [],
             "training_authorizations": {
                 "records_approved_for_training": False,
                 "tokenizer_training_authorized": False,
@@ -191,6 +193,8 @@ class SourceRegistryStore:
     ) -> dict[str, Any]:
         """Record an independent human review with locally retained evidence snapshots."""
         reviewer = self._admin(token)
+        if not isinstance(source_id, str) or not _SOURCE_ID.fullmatch(source_id):
+            raise SourceRegistryError("Invalid source ID.")
         if decision not in {"APPROVE_SCOPE", "HOLD", "REJECT", "CONFLICT"}:
             raise SourceRegistryError("Invalid rights review decision.")
         if rights_basis not in {"PUBLIC_DOMAIN_CLAIM", "OPEN_LICENSE_CLAIM"}:
@@ -260,6 +264,11 @@ class SourceRegistryStore:
                 "legal_rights_independently_verified": False,
                 "public_domain_status": "UNVERIFIED",
             }
+            history = document.get("rights_review_history")
+            if not isinstance(history, list):
+                raise SourceRegistryError("Source rights review history is corrupt.")
+            history.append(review)
+            document["rights_review_history"] = history
             document["rights_review"] = review
             document["registry_status"] = {
                 "APPROVE_SCOPE": "RIGHTS_SCOPE_REVIEWED",
