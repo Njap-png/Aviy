@@ -73,6 +73,25 @@ def test_registration_is_admin_only_and_immutable(registry_state):
         registry.register_source(changed, tokens["registrant"])
 
 
+
+def test_rights_review_is_admin_only(registry_state):
+    registry, tokens = registry_state
+    registry.register_source(metadata(), tokens["registrant"])
+    snapshots = evidence_for()
+    with pytest.raises(AuthorizationError):
+        registry.record_rights_review(
+            "sample-source",
+            token=tokens["reader"],
+            decision="APPROVE_SCOPE",
+            rights_basis="OPEN_LICENSE_CLAIM",
+            jurisdiction="Kenya",
+            underlying_works_scope="Dataset and underlying content.",
+            rationale="Human review rationale with enough detail.",
+            evidence=snapshots,
+            expected_sha256={uri: hashlib.sha256(data).hexdigest() for uri, data in snapshots.items()},
+        )
+
+
 def test_review_requires_independent_reviewer_and_both_evidence_snapshots(registry_state):
     registry, tokens = registry_state
     registry.register_source(metadata(), tokens["registrant"])
