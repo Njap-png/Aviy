@@ -35,6 +35,7 @@ from aviy.inference.runtime import (
     InferenceEngine,
 )
 from aviy.models.base_model import BaseModelConfig
+from aviy.training.authorization import TrainingApprovalHandle, TrainingApprovalScope
 
 BENCHMARK_CONTRACT_FORMAT = "aviy-capability-benchmark-contract-v1"
 SUITE_MANIFEST_FORMAT = "aviy-benchmark-suite-v1"
@@ -220,6 +221,10 @@ def build_benchmark_run_contract(
     training_evidence_path: str | Path | None = None,
     evaluation_evidence_path: str | Path | None = None,
     trust_roots: dict[str, dict[str, str]] | None = None,
+    training_approval: TrainingApprovalHandle | None = None,
+    training_scope: TrainingApprovalScope | None = None,
+    tokenizer_approval: TrainingApprovalHandle | None = None,
+    tokenizer_scope: TrainingApprovalScope | None = None,
 ) -> dict[str, object]:
     """Build a hash-bound contract without loading model weights or generating."""
     suite.validate(require_all_dimensions=False)
@@ -261,9 +266,18 @@ def build_benchmark_run_contract(
         "capability_execution_permitted": False,
         "blocker": "trusted_evaluation_evidence_not_supplied",
     }
-    if training_evidence_path is not None and evaluation_evidence_path is not None and trust_roots is not None:
+    if all(value is not None for value in (
+        training_evidence_path, evaluation_evidence_path, trust_roots,
+        training_approval, training_scope, tokenizer_approval, tokenizer_scope,
+    )):
         training_verification = verify_training_evidence(
-            training_evidence_path, trust_roots=trust_roots, artifact=readiness
+            training_evidence_path,
+            trust_roots=trust_roots,
+            artifact=readiness,
+            training_approval=training_approval,
+            training_scope=training_scope,
+            tokenizer_approval=tokenizer_approval,
+            tokenizer_scope=tokenizer_scope,
         )
         dataset_verification = verify_evaluation_evidence(
             evaluation_evidence_path,
@@ -332,6 +346,10 @@ def run_inference_benchmark(
     training_evidence_path: str | Path | None = None,
     evaluation_evidence_path: str | Path | None = None,
     trust_roots: dict[str, dict[str, str]] | None = None,
+    training_approval: TrainingApprovalHandle | None = None,
+    training_scope: TrainingApprovalScope | None = None,
+    tokenizer_approval: TrainingApprovalHandle | None = None,
+    tokenizer_scope: TrainingApprovalScope | None = None,
 ) -> dict[str, object]:
     """Run a focused English suite against a verified exported Aviy model.
 
@@ -349,6 +367,10 @@ def run_inference_benchmark(
         training_evidence_path=training_evidence_path,
         evaluation_evidence_path=evaluation_evidence_path,
         trust_roots=trust_roots,
+        training_approval=training_approval,
+        training_scope=training_scope,
+        tokenizer_approval=tokenizer_approval,
+        tokenizer_scope=tokenizer_scope,
     )
     training_state = contract.get("training_provenance")
     dataset_state = contract.get("evaluation_dataset_verification")
