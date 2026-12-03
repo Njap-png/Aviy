@@ -78,6 +78,8 @@ class SourceRegistryStore:
             self._lock = _LOCKS.setdefault(key, threading.RLock())
         self.sources_dir = self.root / "sources"
         self.evidence_dir = self.root / "evidence"
+        if self.sources_dir.is_symlink() or self.evidence_dir.is_symlink():
+            raise SourceRegistryError("Registry and evidence directories cannot be symlinks.")
 
     def _admin(self, token: str) -> str:
         return self.authentication.authorize(token, ("admin",)).username
@@ -131,6 +133,8 @@ class SourceRegistryStore:
         return document
 
     def _read(self, path: Path) -> dict[str, Any]:
+        if path.is_symlink():
+            raise SourceRegistryError("Source registry entries cannot be symlinks.")
         try:
             document = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
@@ -270,6 +274,8 @@ class SourceRegistryStore:
             history = document.get("rights_review_history")
             if not isinstance(history, list):
                 raise SourceRegistryError("Source rights review history is corrupt.")
+            if len(history) >= 1000:
+                raise SourceRegistryError("Rights review history reached the 1000-decision limit.")
             history.append(review)
             document["rights_review_history"] = history
             document["rights_review"] = review
