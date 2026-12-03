@@ -145,10 +145,15 @@ def verify_training_manifest(
             "record_fingerprint": source["record_fingerprint"],
         })
     ).hexdigest()
-    rights_audit_state = [
-        {"event_id": event.get("event_id"), "event_sha256": event.get("event_sha256")}
-        for event in rights_events
-    ]
+    rights_audit_state: list[dict[str, str]] = []
+    for audit_event in rights_events:
+        audit_event_id = audit_event.get("event_id")
+        audit_event_hash = audit_event.get("event_sha256")
+        if not isinstance(audit_event_id, str) or not isinstance(audit_event_hash, str):
+            raise PermissionError("Record-rights audit contains an event without a valid identity or hash.")
+        rights_audit_state.append(
+            {"event_id": audit_event_id, "event_sha256": audit_event_hash}
+        )
     rights_audit_digest = hashlib.sha256(_canonical(rights_audit_state)).hexdigest()
     rights_audit_head = (
         rights_audit_state[-1]["event_sha256"] if rights_audit_state else ""
