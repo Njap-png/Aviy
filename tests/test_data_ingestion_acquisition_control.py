@@ -3,6 +3,7 @@ import json
 
 import pytest
 
+from aviy.data_ingestion import acquisition_control
 from aviy.data_ingestion.acquisition_control import (
     AcquisitionControlStore,
     AcquisitionError,
@@ -104,3 +105,133 @@ def test_policy_fingerprint_detects_tampering(state):
     store.policy_path.write_text(json.dumps(document), encoding="utf-8")
     with pytest.raises(AcquisitionError, match="fingerprint"):
         store.load_policy()
+
+
+def _execution_metadata(url):
+    return {
+        "source_id": "source-one",
+        "source_name": "Synthetic manifest execution",
+        "source_uri": url,
+        "revision": "revision-abc123",
+        "license_id": "CC0-1.0",
+        "license_evidence_uri": "https://datasets.example.org/license",
+        "terms_uri": "https://datasets.example.org/terms",
+        "attribution_text": "Synthetic test fixture.",
+        "rights_scope": "dataset_and_contents",
+        "underlying_rights_status": "covered",
+        "language": "en",
+        "script": "Latn",
+    }
+
+
+def test_execute_run_verifies_manifest_before_intake(tmp_path, monkeypatch, state):
+    from aviy.data_ingestion import service
+
+    store, admin, _ = state
+    url = "https://datasets.example.org/one.jsonl"
+    payload = (
+        json.dumps({
+            "text": (
+                "Synthetic educational text used to test manifest retrieval "
+                "verification before the Aviy intake pipeline is invoked."
+            )
+        }) + "\n"
+    ).encode()
+    item = ManifestEntry(
+        "source-one",
+        url,
+        "revision-abc123",
+        hashlib.sha256(payload).hexdigest(),
+        len(payload),
+        "jsonl",
+        1,
+    )
+    store.save_policy(policy(), admin)
+    store.save_manifest(AcquisitionManifest("execute", "1", (item,)), admin)
+    run = store.create_run("execute", "1", admin)
+    monkeypatch.setattr(
+        acquisition_control,
+        "_download",
+        lambda requested_url, allowed_hosts, timeout: (
+            payload,
+            requested_url,
+            "application/x-ndjson",
+        ),
+    )
+    monkeypatch.setattr(
+        service,
+        "run_batch",
+        lambda *args, **kwargs: {"status": "COMPLETED"},
+    )
+
+    result = store.execute_run(
+        run["run_id"],
+        source_metadata_by_id={"source-one": _execution_metadata(url)},
+        token=admin,
+        storage_root=tmp_path / "ingestion",
+    )
+
+    assert result["status"] == "COMPLETED"
+    assert result["items"][0]["status"] == "COMPLETED"
+    assert result["items"][0]["ingestion_id"]
+    provenance_path = (
+        tmp_path
+        / "ingestion"
+        / "runs"
+        / result["items"][0]["ingestion_id"]
+        / "url_retrieval_provenance.json"
+    )
+    provenance = json.loads(provenance_path.read_text(encoding="utf-8"))
+    assert provenance["sha256"] == item.expected_sha256
+    assert provenance["declared_source_revision"] == item.revision
+    assert provenance["source_revision_independently_verified"] is False
+    assert provenance["public_domain_status"] == "UNVERIFIED"
+    assert provenance["records_approved_for_training"] is False
+    assert provenance["tokenizer_training_authorized"] is False
+    assert provenance["pretraining_authorized"] is False
+    assert provenance["training_started"] is False
+
+
+def test_execute_run_hash_mismatch_never_calls_intake(tmp_path, monkeypatch, state):
+    store, admin, _ = state
+    url = "https://datasets.example.org/one.jsonl"
+    expected = b'{"text":"expected fixture"}\\n'
+    received = b'{"text":"different fixture"}\\n'
+    item = ManifestEntry(
+        "source-one",
+        url,
+        "revision-abc123",
+        hashlib.sha256(expected).hexdigest(),
+        len(expected),
+        "jsonl",
+        1,
+    )
+    store.save_policy(policy(), admin)
+    store.save_manifest(AcquisitionManifest("mismatch", "1", (item,)), admin)
+    run = store.create_run("mismatch", "1", admin)
+    monkeypatch.setattr(
+        acquisition_control,
+        "_download",
+        lambda requested_url, allowed_hosts, timeout: (
+            received,
+            requested_url,
+            "application/x-ndjson",
+        ),
+    )
+
+    def intake_must_not_run(*args, **kwargs):
+        raise AssertionError("intake must not run for a hash mismatch")
+
+    monkeypatch.setattr(acquisition_control, "intake_bytes", intake_must_not_run)
+    with pytest.raises(AcquisitionError, match="mismatched manifest"):
+        store.execute_run(
+            run["run_id"],
+            source_metadata_by_id={"source-one": _execution_metadata(url)},
+            token=admin,
+            storage_root=tmp_path / "ingestion",
+        )
+
+    failed = store.get_run(run["run_id"])
+    assert failed["status"] == "FAILED"
+    assert failed["items"][0]["status"] == "FAILED"
+    assert not (tmp_path / "ingestion").exists()
