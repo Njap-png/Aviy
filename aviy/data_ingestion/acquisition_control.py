@@ -381,7 +381,7 @@ class AcquisitionControlStore:
         independently verified against a remote provider. Hash and byte length
         are verified before intake.
         """
-        actor = self._admin(token)
+        self._admin(token)
         if not isinstance(source_metadata, dict):
             raise AcquisitionError("Registered source metadata must be an object.")
         if not isinstance(timeout, int) or isinstance(timeout, bool) or not 1 <= timeout <= 120:
