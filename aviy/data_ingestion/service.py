@@ -472,8 +472,12 @@ def intake_bytes(
     name: str | None = None,
     file_format: str | None = None,
     storage_root: str | Path = DEFAULT_STORAGE,
+    retrieval_provenance: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     filename = _validate_filename(filename)
+
+    if retrieval_provenance is not None and not isinstance(retrieval_provenance, dict):
+        raise ValueError("Retrieval provenance must be a JSON object.")
 
     if not isinstance(content, bytes) or not content:
         raise ValueError("Input file is empty.")
@@ -523,6 +527,20 @@ def intake_bytes(
                 duplicate = dict(previous)
                 duplicate["duplicate_submission"] = True
                 duplicate["reused_existing_ingestion"] = True
+                if retrieval_provenance is not None:
+                    existing_run = storage / "runs" / str(previous["ingestion_id"])
+                    provenance_path = existing_run / "url_retrieval_provenance.json"
+                    if provenance_path.exists():
+                        existing_provenance = json.loads(
+                            provenance_path.read_text(encoding="utf-8")
+                        )
+                        if existing_provenance.get("sha256") != retrieval_provenance.get("sha256"):
+                            raise ValueError(
+                                "Existing ingestion has conflicting retrieval provenance."
+                            )
+                    else:
+                        _atomic_json(provenance_path, retrieval_provenance)
+                    duplicate["retrieval_provenance"] = str(provenance_path)
                 return duplicate
 
         run_id = str(uuid.uuid4())
@@ -609,6 +627,14 @@ def intake_bytes(
                 "duplicate_submission": False,
                 "reused_existing_ingestion": False,
             }
+
+            # URL retrieval evidence must be durable before a completed report
+            # or history event can make this ingestion appear complete.
+            if retrieval_provenance is not None:
+                _atomic_json(
+                    run_dir / "url_retrieval_provenance.json",
+                    retrieval_provenance,
+                )
 
             _atomic_json(
                 run_dir / "ingestion_report.json",
