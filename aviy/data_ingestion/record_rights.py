@@ -31,6 +31,7 @@ _MAX_EVIDENCE_TOTAL_BYTES = 20 * 1024 * 1024
 _MAX_EVIDENCE_ITEMS = 16
 _RIGHTS_DECISIONS = {"APPROVE_SCOPE", "HOLD", "REJECT", "CONFLICT"}
 _RIGHTS_BASES = {"PUBLIC_DOMAIN_CLAIM", "OPEN_LICENSE_CLAIM"}
+_TRAINING_STAGES = {"tokenizer_training", "base_pretraining", "supervised_finetuning"}
 _FALSE_AUTHORITY_FIELDS = (
     "formal_record_approval_performed",
     "legal_rights_independently_verified",
@@ -262,7 +263,7 @@ def _read_rights_events(package: Path) -> list[dict[str, Any]]:
         "source_id", "source_uri", "source_revision", "license_id",
         "source_registry_metadata_fingerprint",
         "source_registry_record_fingerprint", "source_rights_review_decision",
-        "rights_basis", "jurisdiction", "underlying_works_scope", "rationale",
+        "rights_basis", "permitted_uses", "jurisdiction", "underlying_works_scope", "rationale",
         "reviewer", "content_review_event_sha256", "privacy_review_event_sha256",
         "evidence", "authority", "public_domain_status",
         "formal_record_approval_performed", "legal_rights_independently_verified",
@@ -317,6 +318,11 @@ def _read_rights_events(package: Path) -> list[dict[str, Any]]:
             or event.get("source_rights_review_decision") != "APPROVE_SCOPE"
             or event.get("decision") not in _RIGHTS_DECISIONS
             or event.get("rights_basis") not in _RIGHTS_BASES
+            or not isinstance(event.get("permitted_uses"), list)
+            or not event.get("permitted_uses")
+            or event.get("permitted_uses") != sorted(set(event.get("permitted_uses", [])))
+            or not set(event.get("permitted_uses", [])).issubset(_TRAINING_STAGES)
+            or ("base_pretraining" in event.get("permitted_uses", []) and event.get("rights_basis") != "PUBLIC_DOMAIN_CLAIM")
             or not all(
                 isinstance(event.get(field), str) and event[field].strip()
                 for field in ("source_id", "source_uri", "source_revision", "license_id",
@@ -346,6 +352,7 @@ def record_candidate_rights_review(
     decision: str,
     reviewer: str,
     rights_basis: str,
+    permitted_uses: list[str],
     jurisdiction: str,
     underlying_works_scope: str,
     rationale: str,
@@ -358,6 +365,15 @@ def record_candidate_rights_review(
         raise RecordRightsError("Invalid rights decision.")
     if rights_basis not in _RIGHTS_BASES:
         raise RecordRightsError("rights_basis must be PUBLIC_DOMAIN_CLAIM or OPEN_LICENSE_CLAIM.")
+    if (
+        not isinstance(permitted_uses, list)
+        or not permitted_uses
+        or any(not isinstance(stage, str) or stage not in _TRAINING_STAGES for stage in permitted_uses)
+        or len(permitted_uses) != len(set(permitted_uses))
+    ):
+        raise RecordRightsError("permitted_uses must be a non-empty unique list of supported training stages.")
+    if "base_pretraining" in permitted_uses and rights_basis != "PUBLIC_DOMAIN_CLAIM":
+        raise RecordRightsError("Base pretraining use requires a public-domain rights claim.")
     for field, value, maximum in (
         ("reviewer", reviewer, 256),
         ("jurisdiction", jurisdiction, 256),
@@ -424,6 +440,7 @@ def record_candidate_rights_review(
             "candidate_report_sha256": current_report_hash,
             **source,
             "rights_basis": rights_basis,
+            "permitted_uses": sorted(permitted_uses),
             "jurisdiction": jurisdiction.strip(),
             "underlying_works_scope": underlying_works_scope.strip(),
             "rationale": rationale.strip(),
@@ -511,6 +528,7 @@ def inspect_record_rights_reviews(
             "review_status": "CURRENT" if current else "STALE_OR_BLOCKED",
             "reviewer": event["reviewer"] if current else None,
             "rights_basis": event["rights_basis"] if current else None,
+            "permitted_uses": event["permitted_uses"] if current else [],
             "jurisdiction": event["jurisdiction"] if current else None,
             "source_registry_record_fingerprint": (
                 event["source_registry_record_fingerprint"] if current else None
@@ -525,6 +543,7 @@ def inspect_record_rights_reviews(
             "review_status": "PENDING",
             "reviewer": None,
             "rights_basis": None,
+            "permitted_uses": [],
             "jurisdiction": None,
             "source_registry_record_fingerprint": None,
             "evidence": [],
@@ -597,6 +616,7 @@ def assess_candidate_dataset_readiness(
         )
         checks = {
             "source_rights_scope_approved": source_scope_approved,
+            "record_rights_scope_includes_stage": stage in rights_review.get("permitted_uses", []),
             "record_rights_evidence_approved": rights_current and source_bound,
             "content_review_approved": content is not None and content.get("decision") == "approve",
             "independent_privacy_review_clear": privacy_current,
