@@ -62,3 +62,8 @@ The report always says `capability_execution_permitted: false`. This is delibera
 ## Verification
 
 The focused tests cover valid external configuration, absolute-path enforcement, repository-path rejection, schema/version failures, duplicate IDs, role and key validation, missing required roles, bounded reads, symlink rejection where supported, output redaction, and the invariant that preflight never authorizes capability execution.
+
+## Benchmark API trust-root boundary
+
+The public capability contract and inference-benchmark entry points no longer accept an arbitrary trust-root mapping from the caller. When the complete evidence and live M7 approval inputs are supplied, they require both an explicit trust-root configuration path and repository root, then load the roots through the strict operator loader above. If those paths are omitted, training verification remains blocked. The lower-level signed-evidence verifier still accepts a mapping as a verification primitive; production benchmark entry points do not expose that injection point.
+
