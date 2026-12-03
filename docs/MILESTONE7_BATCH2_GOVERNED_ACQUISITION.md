@@ -44,3 +44,13 @@ directory with host ACLs.
 The proposed tests and code require Python 3.12 pytest, Ruff, and Pyright
 verification in the Windows environment before merge. No dataset approval,
 tokenizer authorization, or training has been initiated.
+
+
+## M7-B3 follow-up
+
+The caller-supplied source metadata limitation described above was closed by
+M7 Batch 3. Current acquisition execution resolves source metadata and rights
+review state from the administrator-controlled source registry. See
+[MILESTONE7_BATCH3_SOURCE_REGISTRY_RIGHTS_EVIDENCE.md](MILESTONE7_BATCH3_SOURCE_REGISTRY_RIGHTS_EVIDENCE.md)
+for the current interface and its human-review, evidence-snapshot, and
+non-training boundaries.
