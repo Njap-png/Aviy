@@ -320,8 +320,11 @@ def _read_rights_events(package: Path) -> list[dict[str, Any]]:
             or event.get("rights_basis") not in _RIGHTS_BASES
             or not isinstance(event.get("permitted_uses"), list)
             or not event.get("permitted_uses")
+            or any(
+                not isinstance(stage, str) or stage not in _TRAINING_STAGES
+                for stage in event.get("permitted_uses", [])
+            )
             or event.get("permitted_uses") != sorted(set(event.get("permitted_uses", [])))
-            or not set(event.get("permitted_uses", [])).issubset(_TRAINING_STAGES)
             or ("base_pretraining" in event.get("permitted_uses", []) and event.get("rights_basis") != "PUBLIC_DOMAIN_CLAIM")
             or not all(
                 isinstance(event.get(field), str) and event[field].strip()
