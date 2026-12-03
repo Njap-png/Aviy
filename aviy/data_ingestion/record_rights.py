@@ -239,7 +239,10 @@ def _verify_evidence(package: Path, references: object) -> None:
 
 
 def _read_rights_events(package: Path) -> list[dict[str, Any]]:
-    path = package / "rights_review_audit" / "events.jsonl"
+    audit_dir = package / "rights_review_audit"
+    path = audit_dir / "events.jsonl"
+    if audit_dir.is_symlink() or path.is_symlink():
+        raise RecordRightsError("Record rights audit paths cannot be symlinks.")
     if not path.exists():
         return []
     required = {
@@ -491,6 +494,7 @@ def inspect_record_rights_reviews(
                     "source_registry_record_fingerprint",
                     "source_rights_review_decision",
                 )
+            ) and event.get("rights_basis") == source.get("rights_basis")
             )
         result[record_id] = {
             "decision": event["decision"] if current else "PENDING",
