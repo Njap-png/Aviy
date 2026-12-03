@@ -340,11 +340,6 @@ def _read_rights_events(package: Path) -> list[dict[str, Any]]:
             permitted_uses = [
                 stage for stage in raw_permitted_uses if isinstance(stage, str)
             ]
-        permitted_uses_valid = (
-            permitted_uses is not None
-            and bool(permitted_uses)
-            and all(stage in _TRAINING_STAGES for stage in permitted_uses)
-        )
         invalid_fields: list[str] = []
         checks = {
             "record_id": isinstance(event.get("record_id"), str) and bool(event["record_id"].strip()),
