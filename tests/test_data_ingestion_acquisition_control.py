@@ -306,7 +306,7 @@ def test_execute_run_rechecks_rights_review_before_intake(tmp_path, monkeypatch,
                 "Synthetic educational text used to test source rights review "
                 "revalidation immediately before Aviy ingestion."
             )
-        }) + "\\n"
+        }) + "\n"
     ).encode()
     item = ManifestEntry(
         "source-one",
