@@ -332,32 +332,50 @@ def _read_rights_events(package: Path) -> list[dict[str, Any]]:
         ):
             if not isinstance(event.get(field), str) or not _SHA256.fullmatch(event[field]):
                 raise RecordRightsError(f"Invalid rights audit fingerprint: {field}.")
-        if (
-            not isinstance(event.get("record_id"), str) or not event["record_id"].strip()
-            or not isinstance(event.get("reviewer"), str) or not event["reviewer"].strip()
-            or event.get("source_rights_review_decision") != "APPROVE_SCOPE"
-            or event.get("decision") not in _RIGHTS_DECISIONS
-            or event.get("rights_basis") not in _RIGHTS_BASES
-            or not isinstance(event.get("permitted_uses"), list)
-            or not event.get("permitted_uses")
-            or any(
-                not isinstance(stage, str) or stage not in _TRAINING_STAGES
-                for stage in event.get("permitted_uses", [])
+        permitted_uses = event.get("permitted_uses")
+        permitted_uses_valid = (
+            isinstance(permitted_uses, list)
+            and bool(permitted_uses)
+            and all(isinstance(stage, str) and stage in _TRAINING_STAGES for stage in permitted_uses)
+        )
+        invalid_fields: list[str] = []
+        checks = {
+            "record_id": isinstance(event.get("record_id"), str) and bool(event["record_id"].strip()),
+            "reviewer": isinstance(event.get("reviewer"), str) and bool(event["reviewer"].strip()),
+            "source_rights_review_decision": event.get("source_rights_review_decision") == "APPROVE_SCOPE",
+            "decision": event.get("decision") in _RIGHTS_DECISIONS,
+            "rights_basis": event.get("rights_basis") in _RIGHTS_BASES,
+            "permitted_uses": (
+                permitted_uses_valid
+                and permitted_uses == sorted(set(permitted_uses))
+            ),
+            "base_pretraining_basis": not (
+                permitted_uses_valid
+                and "base_pretraining" in permitted_uses
+                and event.get("rights_basis") != "PUBLIC_DOMAIN_CLAIM"
+            ),
+            "source_metadata": all(
+                isinstance(event.get(field), str) and bool(event[field].strip())
+                for field in (
+                    "source_id", "source_uri", "source_revision", "license_id",
+                    "jurisdiction", "underlying_works_scope", "rationale",
+                )
+            ),
+            "authority": event.get("authority") == "RECORD_RIGHTS_EVIDENCE_ONLY_NOT_TRAINING_APPROVAL",
+            "public_domain_status": event.get("public_domain_status") == "UNVERIFIED",
+            "authority_flags": all(event.get(field) is False for field in _FALSE_AUTHORITY_FIELDS),
+            "event_sha256": (
+                isinstance(event.get("event_sha256"), str)
+                and bool(_SHA256.fullmatch(event["event_sha256"]))
+            ),
+        }
+        invalid_fields = [name for name, valid in checks.items() if not valid]
+        if invalid_fields:
+            raise RecordRightsError(
+                "Record rights audit event contains invalid or forbidden values: "
+                + ", ".join(invalid_fields)
+                + "."
             )
-            or event.get("permitted_uses") != sorted(set(event.get("permitted_uses", [])))
-            or ("base_pretraining" in event.get("permitted_uses", []) and event.get("rights_basis") != "PUBLIC_DOMAIN_CLAIM")
-            or not all(
-                isinstance(event.get(field), str) and event[field].strip()
-                for field in ("source_id", "source_uri", "source_revision", "license_id",
-                              "jurisdiction", "underlying_works_scope", "rationale")
-            )
-            or event.get("authority") != "RECORD_RIGHTS_EVIDENCE_ONLY_NOT_TRAINING_APPROVAL"
-            or event.get("public_domain_status") != "UNVERIFIED"
-            or any(event.get(field) is not False for field in _FALSE_AUTHORITY_FIELDS)
-            or not isinstance(event.get("event_sha256"), str)
-            or not _SHA256.fullmatch(event["event_sha256"])
-        ):
-            raise RecordRightsError("Record rights audit event contains invalid or forbidden values.")
         _verify_evidence(package, event.get("evidence"))
         payload = {key: value for key, value in event.items() if key != "event_sha256"}
         if _sha256_bytes(_canonical_json(payload)) != event["event_sha256"]:
