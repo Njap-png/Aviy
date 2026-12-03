@@ -13,6 +13,13 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from aviy.data_ingestion.service import _parse_records, intake_bytes
+from aviy.data_ingestion.url_service import (
+    MAX_DOWNLOAD_BYTES,
+    SUPPORTED_SUFFIXES,
+    _download,
+    _normalized_hosts,
+)
 from aviy.security.authentication import AuthenticationService
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -90,15 +97,12 @@ class AcquisitionPolicy:
             raise AcquisitionError("Invalid source ID in policy.")
         if not self.allowed_hosts or len(set(self.allowed_hosts)) != len(self.allowed_hosts):
             raise AcquisitionError("Policy requires unique exact hosts.")
-        for host in self.allowed_hosts:
-            if not isinstance(host, str) or not host or host != host.strip() or "/" in host or "@" in host:
-                raise AcquisitionError("Invalid host allowlist entry.")
-            try:
-                normalized = host.encode("idna").decode("ascii").lower().rstrip(".")
-            except UnicodeError as exc:
-                raise AcquisitionError("Invalid IDNA hostname.") from exc
-            if normalized != host.lower().rstrip("."):
-                raise AcquisitionError("Host entries must be normalized IDNA hostnames.")
+        try:
+            normalized_hosts = _normalized_hosts(list(self.allowed_hosts))
+        except (TypeError, ValueError) as exc:
+            raise AcquisitionError("Invalid host allowlist entry.") from exc
+        if tuple(sorted(normalized_hosts)) != tuple(sorted(self.allowed_hosts)):
+            raise AcquisitionError("Host entries must be normalized hostnames.")
 
     @property
     def fingerprint(self) -> str:
@@ -257,7 +261,7 @@ class AcquisitionControlStore:
             if path.exists():
                 return self._read_run(path)
             now = datetime.now(UTC).isoformat()
-            run = {"schema_version": "1.0", "run_id": run_id, "manifest_id": manifest_id, "manifest_version": version, "manifest_fingerprint": manifest["fingerprint"], "policy_fingerprint": policy["fingerprint"], "status": "PENDING", "created_by": actor, "created_at": now, "updated_at": now, "items": [{"source_id": entry["source_id"], "url": entry["url"], "revision": entry["revision"], "expected_sha256": entry["expected_sha256"], "expected_bytes": entry["expected_bytes"], "status": "PENDING", "actual_sha256": None, "actual_bytes": None} for entry in manifest["entries"]], "training_started": False, "records_approved_for_training": False, "tokenizer_training_authorized": False, "pretraining_authorized": False}
+            run = {"schema_version": "1.0", "run_id": run_id, "manifest_id": manifest_id, "manifest_version": version, "manifest_fingerprint": manifest["fingerprint"], "policy_fingerprint": policy["fingerprint"], "status": "PENDING", "created_by": actor, "created_at": now, "updated_at": now, "items": [{"source_id": entry["source_id"], "url": entry["url"], "revision": entry["revision"], "expected_sha256": entry["expected_sha256"], "expected_bytes": entry["expected_bytes"], "file_format": entry["file_format"], "expected_records": entry["expected_records"], "split": entry["split"], "status": "PENDING", "actual_sha256": None, "actual_bytes": None, "ingestion_id": None} for entry in manifest["entries"]], "training_started": False, "records_approved_for_training": False, "tokenizer_training_authorized": False, "pretraining_authorized": False}
             _atomic_json(path, run)
             return run
 
@@ -306,6 +310,180 @@ class AcquisitionControlStore:
             if mismatch:
                 raise AcquisitionError("Retrieved content mismatched pinned manifest; run failed closed.")
             return run
+
+    def _fail_item(
+        self,
+        run_id: str,
+        item_index: int,
+        token: str,
+        reason: str,
+    ) -> dict[str, Any]:
+        actor = self._admin(token)
+        path = self.run_dir / f"{run_id}.json"
+        with self._lock:
+            run = self._read_run(path)
+            item = run["items"][item_index]
+            if item["status"] == "COMPLETED" or run["status"] in {"FAILED", "COMPLETED"}:
+                return run
+            item["status"] = "FAILED"
+            item["failure"] = reason
+            run["status"] = "FAILED"
+            run["failure"] = reason
+            run["updated_by"] = actor
+            run["updated_at"] = datetime.now(UTC).isoformat()
+            _atomic_json(path, run)
+            return run
+
+    def execute_item(
+        self,
+        run_id: str,
+        item_index: int,
+        *,
+        source_metadata: dict[str, Any],
+        token: str,
+        storage_root: str | Path,
+        timeout: int = 30,
+    ) -> dict[str, Any]:
+        """Retrieve, verify, and intake one manifest entry.
+
+        The revision is checked against supplied registered metadata, not
+        independently verified against a remote provider. Hash and byte length
+        are verified before intake.
+        """
+        actor = self._admin(token)
+        if not isinstance(source_metadata, dict):
+            raise AcquisitionError("Registered source metadata must be an object.")
+        if not isinstance(timeout, int) or isinstance(timeout, bool) or not 1 <= timeout <= 120:
+            raise AcquisitionError("Timeout must be between 1 and 120 seconds.")
+        if not re.fullmatch(r"[0-9a-f]{32}", run_id) or type(item_index) is not int or item_index < 0:
+            raise AcquisitionError("Invalid run identity or item index.")
+        with self._lock:
+            run = self._read_run(self.run_dir / f"{run_id}.json")
+            try:
+                item = run["items"][item_index]
+            except IndexError as exc:
+                raise AcquisitionError("Run item index is out of range.") from exc
+            if item["status"] == "COMPLETED":
+                return run
+            if run["status"] in {"FAILED", "COMPLETED"}:
+                raise AcquisitionError("Terminal run cannot be executed.")
+            policy_document = self.load_policy()
+            if policy_document["fingerprint"] != run["policy_fingerprint"]:
+                raise AcquisitionError("Run policy fingerprint is no longer active.")
+            policy = policy_document["policy"]
+            allowed_hosts = _normalized_hosts(policy["allowed_hosts"])
+
+        url = item["url"]
+        if (
+            source_metadata.get("source_id") != item["source_id"]
+            or source_metadata.get("source_uri") != url
+            or source_metadata.get("revision") != item["revision"]
+        ):
+            self._fail_item(run_id, item_index, token, "registered_source_metadata_mismatch")
+            raise AcquisitionError("Registered source metadata does not match manifest.")
+        filename = Path(urlsplit(url).path).name
+        suffix = Path(filename).suffix.lower()
+        if not filename or suffix not in SUPPORTED_SUFFIXES or suffix.lstrip(".") != item["file_format"]:
+            self._fail_item(run_id, item_index, token, "manifest_format_url_mismatch")
+            raise AcquisitionError("Manifest format does not match the URL filename.")
+        if item["expected_bytes"] > min(policy["limits"]["max_source_bytes"], MAX_DOWNLOAD_BYTES):
+            self._fail_item(run_id, item_index, token, "source_byte_budget_exceeded")
+            raise AcquisitionError("Manifest entry exceeds the active source byte budget.")
+
+        try:
+            content, final_url, content_type = _download(url, allowed_hosts, timeout)
+            actual_bytes = len(content)
+            actual_sha256 = hashlib.sha256(content).hexdigest()
+            if actual_bytes != item["expected_bytes"] or actual_sha256 != item["expected_sha256"]:
+                self._fail_item(run_id, item_index, token, "retrieved_content_does_not_match_manifest")
+                raise AcquisitionError("Retrieved content mismatched manifest; run failed closed.")
+            records = _parse_records(content, item["file_format"])
+            if len(records) != item["expected_records"]:
+                self._fail_item(run_id, item_index, token, "retrieved_record_count_does_not_match_manifest")
+                raise AcquisitionError("Retrieved record count mismatched manifest; run failed closed.")
+
+            provenance = {
+                "schema_version": "1.0",
+                "original_url": url,
+                "final_url": final_url,
+                "allowed_hosts": sorted(allowed_hosts),
+                "retrieved_at": datetime.now(UTC).isoformat(),
+                "content_type": content_type,
+                "bytes": actual_bytes,
+                "sha256": actual_sha256,
+                "manifest_id": run["manifest_id"],
+                "manifest_version": run["manifest_version"],
+                "manifest_fingerprint": run["manifest_fingerprint"],
+                "declared_source_revision": item["revision"],
+                "source_revision_independently_verified": False,
+                "legal_rights_independently_verified": False,
+                "public_domain_status": "UNVERIFIED",
+                "records_approved_for_training": False,
+                "tokenizer_training_authorized": False,
+                "pretraining_authorized": False,
+                "training_started": False,
+            }
+            ingestion = intake_bytes(
+                filename,
+                content,
+                source_metadata,
+                storage_root=storage_root,
+                file_format=item["file_format"],
+                retrieval_provenance=provenance,
+            )
+            self.update_item(
+                run_id,
+                item_index,
+                actual_sha256=actual_sha256,
+                actual_bytes=actual_bytes,
+                token=token,
+            )
+            with self._lock:
+                path = self.run_dir / f"{run_id}.json"
+                current = self._read_run(path)
+                current["items"][item_index]["ingestion_id"] = ingestion["ingestion_id"]
+                current["updated_by"] = actor
+                current["updated_at"] = datetime.now(UTC).isoformat()
+                _atomic_json(path, current)
+                return current
+        except AcquisitionError:
+            raise
+        except (OSError, ValueError, TypeError, RuntimeError) as exc:
+            self._fail_item(run_id, item_index, token, "retrieval_or_intake_failed")
+            raise AcquisitionError("Manifest item retrieval or intake failed closed.") from exc
+
+    def execute_run(
+        self,
+        run_id: str,
+        *,
+        source_metadata_by_id: dict[str, dict[str, Any]],
+        token: str,
+        storage_root: str | Path,
+        timeout: int = 30,
+    ) -> dict[str, Any]:
+        """Execute pending entries sequentially; completed entries are resumable."""
+        self._admin(token)
+        if not isinstance(source_metadata_by_id, dict):
+            raise AcquisitionError("Source metadata mapping must be an object.")
+        run = self.get_run(run_id)
+        if run["status"] == "FAILED":
+            raise AcquisitionError("Failed acquisition runs are terminal.")
+        for index, item in enumerate(run["items"]):
+            if item["status"] == "COMPLETED":
+                continue
+            metadata = source_metadata_by_id.get(item["source_id"])
+            if not isinstance(metadata, dict):
+                self._fail_item(run_id, index, token, "registered_source_metadata_missing")
+                raise AcquisitionError("Registered metadata is missing for a manifest source.")
+            self.execute_item(
+                run_id,
+                index,
+                source_metadata=metadata,
+                token=token,
+                storage_root=storage_root,
+                timeout=timeout,
+            )
+        return self.get_run(run_id)
 
     def get_run(self, run_id: str) -> dict[str, Any]:
         if not re.fullmatch(r"[0-9a-f]{32}", run_id):
