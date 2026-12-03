@@ -128,8 +128,7 @@ class SourceRegistryStore:
             _atomic_json(path, document)
         return document
 
-    @staticmethod
-    def _read(path: Path) -> dict[str, Any]:
+    def _read(self, path: Path) -> dict[str, Any]:
         try:
             document = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
@@ -145,6 +144,30 @@ class SourceRegistryStore:
         unsigned = {key: value for key, value in document.items() if key != "record_fingerprint"}
         if not isinstance(fingerprint, str) or fingerprint != _digest(unsigned):
             raise SourceRegistryError("Source registry record fingerprint mismatch.")
+        review = document.get("rights_review")
+        if review is not None:
+            if not isinstance(review, dict) or not isinstance(review.get("evidence"), list):
+                raise SourceRegistryError("Source rights review evidence index is corrupt.")
+            evidence_root = self.evidence_dir.resolve()
+            for reference in review["evidence"]:
+                if not isinstance(reference, dict):
+                    raise SourceRegistryError("Source rights review evidence reference is corrupt.")
+                relative = reference.get("snapshot")
+                digest = reference.get("sha256")
+                size = reference.get("bytes")
+                if not isinstance(relative, str) or not isinstance(digest, str) or not _SHA256.fullmatch(digest) or type(size) is not int or size <= 0:
+                    raise SourceRegistryError("Source rights review evidence metadata is invalid.")
+                candidate = self.root / relative
+                if candidate.is_symlink():
+                    raise SourceRegistryError("Evidence snapshot cannot be a symlink.")
+                try:
+                    target = candidate.resolve(strict=True)
+                    target.relative_to(evidence_root)
+                    content = target.read_bytes()
+                except (OSError, ValueError) as exc:
+                    raise SourceRegistryError("Evidence snapshot is missing or outside the evidence store.") from exc
+                if len(content) != size or hashlib.sha256(content).hexdigest() != digest:
+                    raise SourceRegistryError("Evidence snapshot integrity verification failed.")
         return document
 
     def get_source(self, source_id: str) -> dict[str, Any]:
