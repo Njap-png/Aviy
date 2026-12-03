@@ -479,6 +479,7 @@ class AcquisitionControlStore:
                 "rights_review_underlying_works_scope": source_entry["rights_review"]["underlying_works_scope"],
                 "rights_review_rationale": source_entry["rights_review"]["rationale"],
                 "rights_evidence": source_entry["rights_review"]["evidence"],
+                "rights_review_history": source_entry["rights_review_history"],
                 "rights_review_human_only": True,
                 "legal_rights_independently_verified": False,
                 "public_domain_status": "UNVERIFIED",
