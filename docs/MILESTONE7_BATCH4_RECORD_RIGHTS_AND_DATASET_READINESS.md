@@ -44,7 +44,7 @@ A later content or privacy decision invalidates the previous rights decision. A 
 
 `assess_candidate_dataset_readiness` supports `tokenizer_training`, `base_pretraining`, and `supervised_finetuning`. It reports per-record pre-authorization checks; it is not an approval issuer.
 
-- All stages require approved source rights scope, current record-level rights evidence, content approval, and independent privacy clearance.
+- All stages require an English-language candidate, approved source rights scope, current record-level rights evidence, content approval, and independent privacy clearance. Non-English candidate records remain outside the current dataset direction even though tokenizer architecture remains multilingual-ready.
 - Tokenizer training still requires its separate tokenizer-use reviewer and durable `TrainingApprovalAuthority` approval.
 - Base pretraining additionally requires independent, jurisdiction-specific public-domain verification at both source and record scope. Record review never changes `public_domain_status=UNVERIFIED`; M7-B3 provenance also retains `legal_rights_independently_verified=false`. Therefore this milestone does not make Base records ready.
 - SFT still requires its separate attribution/share-alike/source/privacy reviews and durable SFT approval.
