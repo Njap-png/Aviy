@@ -378,9 +378,10 @@ class AcquisitionControlStore:
     ) -> dict[str, Any]:
         """Retrieve, verify, and intake one manifest entry.
 
-        The revision is checked against supplied registered metadata, not
-        independently verified against a remote provider. Hash and byte length
-        are verified before intake.
+        Source metadata and rights review are resolved from the trusted registry.
+        The declared revision is not independently verified against a remote
+        provider. Hash, byte length, record count, and review state are checked
+        before intake.
         """
         self._admin(token)
         if not isinstance(source_registry, SourceRegistryStore):
@@ -473,6 +474,10 @@ class AcquisitionControlStore:
                 "rights_review_decision": source_entry["rights_review"]["decision"],
                 "rights_reviewed_by": source_entry["rights_review"]["reviewed_by"],
                 "rights_reviewed_at": source_entry["rights_review"]["reviewed_at"],
+                "rights_review_basis": source_entry["rights_review"]["rights_basis"],
+                "rights_review_jurisdiction": source_entry["rights_review"]["jurisdiction"],
+                "rights_review_underlying_works_scope": source_entry["rights_review"]["underlying_works_scope"],
+                "rights_review_rationale": source_entry["rights_review"]["rationale"],
                 "rights_evidence": source_entry["rights_review"]["evidence"],
                 "rights_review_human_only": True,
                 "legal_rights_independently_verified": False,
