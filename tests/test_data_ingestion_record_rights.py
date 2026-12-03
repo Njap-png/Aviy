@@ -109,6 +109,7 @@ def _record_rights(ingestion_id: str, root: Path, **overrides: Any):
         "decision": "APPROVE_SCOPE",
         "reviewer": "rights-reviewer",
         "rights_basis": "OPEN_LICENSE_CLAIM",
+        "permitted_uses": ["tokenizer_training", "supervised_finetuning"],
         "jurisdiction": "Synthetic test jurisdiction",
         "underlying_works_scope": "Only the synthetic work represented by record-1.",
         "rationale": (
@@ -142,6 +143,7 @@ def test_record_rights_review_binds_content_source_and_evidence(tmp_path):
     assert event["source_registry_record_fingerprint"] == "b" * 64
     assert event["source_registry_metadata_fingerprint"] == "a" * 64
     assert event["rights_basis"] == "OPEN_LICENSE_CLAIM"
+    assert event["permitted_uses"] == ["supervised_finetuning", "tokenizer_training"]
     assert len(event["evidence"]) == 2
     assert result["formal_record_approval_performed"] is False
     assert result["tokenizer_training_authorized"] is False
@@ -351,3 +353,29 @@ def test_later_privacy_decision_invalidates_record_rights_decision(tmp_path):
     )["record-1"]
     assert status["review_status"] == "STALE_OR_BLOCKED"
     assert status["decision"] == "PENDING"
+
+
+def test_record_rights_scope_must_explicitly_include_training_stage(tmp_path):
+    ingestion_id, _ = _package(tmp_path)
+    root = tmp_path / "candidates"
+    _content_and_privacy_reviews(ingestion_id, root)
+    _record_rights(
+        ingestion_id, root, permitted_uses=["supervised_finetuning"]
+    )
+    result = assess_candidate_dataset_readiness(
+        ingestion_id, stage="tokenizer_training", candidate_root=root
+    )
+    assert result["all_record_pre_authorization_gates_passed"] is False
+    assert result["records"][0]["checks"]["record_rights_scope_includes_stage"] is False
+    assert result["tokenizer_training_authorized"] is False
+
+
+def test_base_pretraining_cannot_be_in_record_scope_without_pd_claim(tmp_path):
+    ingestion_id, _ = _package(tmp_path)
+    root = tmp_path / "candidates"
+    _content_and_privacy_reviews(ingestion_id, root)
+    with pytest.raises(RecordRightsError, match="public-domain rights claim"):
+        _record_rights(
+            ingestion_id, root,
+            permitted_uses=["base_pretraining", "tokenizer_training"],
+        )
