@@ -93,9 +93,12 @@ def run_benchmark(
     *,
     seed: int = 42,
     repeatability_runs: int = 2,
+    require_all_dimensions: bool = True,
 ) -> dict[str, object]:
-    """Run exact-match evaluation with all 12 dimension reports."""
-    suite.validate()
+    """Run normalized exact-match evaluation on a full or focused suite."""
+    if not isinstance(require_all_dimensions, bool):
+        raise TypeError("require_all_dimensions must be a boolean")
+    suite.validate(require_all_dimensions=require_all_dimensions)
     if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
         raise ValueError("seed must be a non-negative integer")
     if (
@@ -161,6 +164,7 @@ def run_benchmark(
             ),
         }
         for dimension in EVALUATION_DIMENSIONS
+        if groups[dimension] or require_all_dimensions
     }
     correct_count = sum(bool(item["correct"]) for item in outputs)
     canonical = json.dumps(
