@@ -89,11 +89,17 @@ def _source_context(
         raise RecordRightsError(
             "Source-level rights scope must be approved before record review."
         )
-    if (
-        provenance.get("rights_review_human_only") is not True
-        or provenance.get("legal_rights_independently_verified") is not False
-        or provenance.get("public_domain_status") != "UNVERIFIED"
-    ):
+    rights_basis = provenance.get("rights_review_basis")
+    source_pd_state = provenance.get("public_domain_status")
+    source_legal_verification = provenance.get("legal_rights_independently_verified")
+    source_pd_state_is_valid = (
+        source_pd_state == "UNVERIFIED" and source_legal_verification is False
+    ) or (
+        source_pd_state == "VERIFIED"
+        and source_legal_verification is True
+        and rights_basis == "PUBLIC_DOMAIN_CLAIM"
+    )
+    if provenance.get("rights_review_human_only") is not True or not source_pd_state_is_valid:
         raise RecordRightsError("Source provenance contains an invalid rights authority state.")
     metadata_fingerprint = provenance.get("source_registry_metadata_fingerprint")
     record_fingerprint = provenance.get("source_registry_record_fingerprint")
@@ -118,7 +124,6 @@ def _source_context(
             raise RecordRightsError(
                 f"Candidate record {field} differs from its source report."
             )
-    rights_basis = provenance.get("rights_review_basis")
     if rights_basis not in _RIGHTS_BASES:
         raise RecordRightsError("Source registry rights basis is not eligible.")
     return {
@@ -630,6 +635,8 @@ def assess_candidate_dataset_readiness(
             )
             checks["record_public_domain_basis_reviewed"] = (
                 rights_review.get("rights_basis") == "PUBLIC_DOMAIN_CLAIM"
+                and rights_review.get("public_domain_status") == "VERIFIED"
+                and rights_review.get("legal_rights_independently_verified") is True
                 and rights_current and source_bound
             )
         passed = all(checks.values())
