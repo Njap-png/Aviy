@@ -62,6 +62,17 @@ def _valid_evidence_uri(value: object) -> bool:
         return False
 
 
+def _is_english_record(record: dict[str, Any]) -> bool:
+    language = record.get("language")
+    if not isinstance(language, str):
+        return False
+    normalized = language.strip().casefold().replace("_", "-")
+    return (
+        normalized in {"en", "eng", "english"}
+        or normalized.startswith("en-")
+    )
+
+
 def _candidate_map(
     candidates: dict[str, list[dict[str, Any]]],
 ) -> dict[str, dict[str, Any]]:
@@ -623,6 +634,7 @@ def assess_candidate_dataset_readiness(
             and rights_review.get("rights_basis") == source_basis
         )
         checks = {
+            "english_only_dataset_scope": _is_english_record(record),
             "source_rights_scope_approved": source_scope_approved,
             "record_rights_scope_includes_stage": stage in rights_review.get("permitted_uses", []),
             "record_rights_evidence_approved": rights_current and source_bound,
