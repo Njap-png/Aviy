@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import socket
+import ssl
+from typing import cast
 
 import pytest
 
@@ -254,3 +256,35 @@ def test_duplicate_intake_adds_missing_retrieval_provenance(
     )
     assert result["ingestion"]["duplicate_submission"] is True
     assert sidecar.is_file()
+
+
+def test_https_connection_pins_ip_and_keeps_hostname_for_tls(monkeypatch):
+    captured = {}
+
+    class FakeSocket:
+        def close(self):
+            return None
+
+    class FakeContext:
+        def wrap_socket(self, raw_socket, *, server_hostname):
+            captured["server_hostname"] = server_hostname
+            return FakeSocket()
+
+    monkeypatch.setattr(
+        url_service.socket,
+        "create_connection",
+        lambda address, timeout, source_address: captured.update(
+            {"address": address}
+        ) or FakeSocket(),
+    )
+    connection = url_service._PinnedHTTPSConnection(
+        "datasets.example.org",
+        443,
+        "93.184.216.34",
+        10,
+        cast(ssl.SSLContext, FakeContext()),
+    )
+    connection.connect()
+    assert captured["address"] == ("93.184.216.34", 443)
+    assert captured["server_hostname"] == "datasets.example.org"
+    connection.close()

@@ -293,8 +293,6 @@ def download_and_intake(
         raise ValueError("timeout must be between 1 and 120 seconds.")
 
     hosts = _normalized_hosts(allowed_hosts)
-    _resolve_url(url, hosts)
-
     if metadata.get("source_uri") != url:
         raise ValueError(
             "Metadata source_uri must exactly match the supplied dataset URL."
