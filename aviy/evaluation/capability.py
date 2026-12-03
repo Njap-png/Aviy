@@ -252,8 +252,14 @@ def build_benchmark_run_contract(
             "suite_manifest_sha256": suite_hash,
             "case_count": len(suite.cases),
             "language": suite_manifest["language"],
-            "rights_review_status": suite_manifest["rights_review_status"],
+            "rights_review_status": "declared_not_independently_validated",
+            "provenance_status": "declared_not_independently_validated",
             "rights_evidence_reference": suite_manifest["rights_evidence_reference"],
+        },
+        "evaluation_dataset_verification": {
+            "status": "unverified_by_trusted_dataset_verifier",
+            "capability_execution_permitted": False,
+            "blocker": "Suite manifest declarations are not an independent rights or provenance verification.",
         },
         "scorer": {
             "id": SCORER_ID,
@@ -302,12 +308,16 @@ def run_inference_benchmark(
         device=device,
     )
     training_state = contract.get("training_provenance")
-    if not isinstance(training_state, dict) or training_state.get(
-        "capability_execution_permitted"
-    ) is not True:
+    dataset_state = contract.get("evaluation_dataset_verification")
+    if (
+        not isinstance(training_state, dict)
+        or training_state.get("capability_execution_permitted") is not True
+        or not isinstance(dataset_state, dict)
+        or dataset_state.get("capability_execution_permitted") is not True
+    ):
         raise PermissionError(
-            "Capability scoring is blocked: completed training provenance "
-            "is not verified by a trusted runtime verifier."
+            "Capability scoring is blocked: trusted verification of completed "
+            "training provenance and evaluation-dataset rights/provenance is missing."
         )
     engine = InferenceEngine.from_artifact(artifact_directory, device=device)
     result = run_benchmark(
