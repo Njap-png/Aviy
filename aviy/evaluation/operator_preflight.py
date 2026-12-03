@@ -12,7 +12,6 @@ from typing import Any
 
 import typer
 
-from aviy.evaluation.capability import inspect_inference_artifact
 from aviy.evaluation.operator_trust import load_operator_trust_roots
 
 app = typer.Typer(name="evaluation", help="Read-only model evaluation operations.")
@@ -28,6 +27,8 @@ def build_operator_preflight(
 ) -> dict[str, Any]:
     """Return a redacted readiness summary; never claims evidence is verified."""
     blockers: list[str] = []
+    from aviy.evaluation.capability import inspect_inference_artifact
+
     artifact = inspect_inference_artifact(artifact_directory)
     artifact_ready = artifact.get("ready") is True
     if not artifact_ready:
