@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import inspect
 import json
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from aviy.evaluation.operator_preflight import build_operator_preflight
+from aviy.evaluation.capability import build_benchmark_run_contract, run_inference_benchmark
 from aviy.evaluation.operator_trust import (
     MAX_TRUST_ROOTS_BYTES,
     TRUST_ROOTS_FORMAT,
@@ -179,3 +181,11 @@ def test_preflight_never_claims_evidence_verification_or_execution(
     assert report["weights_loaded"] is False
     assert report["inference_run"] is False
     assert "do-not-print" not in serialized
+
+
+def test_benchmark_entry_points_do_not_accept_caller_trust_mappings() -> None:
+    for entry_point in (build_benchmark_run_contract, run_inference_benchmark):
+        parameters = inspect.signature(entry_point).parameters
+        assert "trust_roots" not in parameters
+        assert "trust_roots_path" in parameters
+        assert "repository_root" in parameters
