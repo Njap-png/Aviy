@@ -23,11 +23,11 @@ from aviy.evaluation.benchmarks import (
     run_benchmark,
     write_benchmark_report,
 )
+from aviy.evaluation.operator_trust import load_operator_trust_roots
 from aviy.evaluation.trusted_evidence import (
     verify_evaluation_evidence,
     verify_training_evidence,
 )
-from aviy.evaluation.operator_trust import load_operator_trust_roots
 from aviy.inference.generation import GenerationConfig
 from aviy.inference.runtime import (
     MANIFEST_FILE,
