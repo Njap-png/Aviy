@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from aviy.data_ingestion import corpus_preparation as preparation
 
 
-def _payload() -> dict:
+def _payload() -> dict[str, Any]:
     return {
         "schema": "aviy-prepared-corpus-manifest-v1",
         "ingestion_id": "00000000-0000-0000-0000-000000000001",

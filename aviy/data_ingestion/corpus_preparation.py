@@ -170,6 +170,30 @@ def _prepare_payload(
     accepted: list[dict[str, Any]] = []
     quarantined: list[dict[str, str]] = []
 
+    for item in candidates["quarantined.jsonl"]:
+        record_id = item.get("record_id")
+        if isinstance(record_id, str) and record_id.strip():
+            reason = ",".join(sorted(item.get("issues", [])))
+            quarantined.append({
+                "record_id": record_id,
+                "reason": f"candidate_preparation_quarantine:{reason or 'unspecified'}",
+            })
+        else:
+            line_number = item.get("line_number", "unknown")
+            quarantined.append({
+                "record_id": f"quarantined-line-{line_number}",
+                "reason": "candidate_preparation_quarantine:invalid_or_missing_record_id",
+            })
+
+    for record in candidates["non_english_candidates.jsonl"]:
+        record_id = record.get("record_id")
+        if not isinstance(record_id, str) or not record_id.strip():
+            raise CorpusPreparationError("Non-English candidate record has no stable ID.")
+        if record_id in seen_ids:
+            raise CorpusPreparationError("Candidate record IDs must be unique across language queues.")
+        seen_ids.add(record_id)
+        quarantined.append({"record_id": record_id, "reason": "non_english_dataset_scope"})
+
     for record in candidate_rows:
         record_id = record.get("record_id")
         if not isinstance(record_id, str) or not record_id.strip() or record_id in seen_ids:
