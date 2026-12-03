@@ -495,7 +495,6 @@ def inspect_record_rights_reviews(
                     "source_rights_review_decision",
                 )
             ) and event.get("rights_basis") == source.get("rights_basis")
-            )
         result[record_id] = {
             "decision": event["decision"] if current else "PENDING",
             "review_status": "CURRENT" if current else "STALE_OR_BLOCKED",
