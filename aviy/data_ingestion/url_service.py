@@ -323,16 +323,17 @@ def download_and_intake(
         "training_started": False,
     }
 
+    storage = Path(storage_root).expanduser().resolve()
     ingestion = intake_bytes(
         filename,
         content,
         metadata,
-        storage_root=Path(storage_root),
+        storage_root=storage,
         file_format=suffix.lstrip("."),
         retrieval_provenance=provenance,
     )
 
-    run_dir = Path(storage_root) / "runs" / ingestion["ingestion_id"]
+    run_dir = storage / "runs" / ingestion["ingestion_id"]
     sidecar = run_dir / "url_retrieval_provenance.json"
     if not sidecar.is_file():
         raise RuntimeError("Ingestion completed without retrieval provenance.")

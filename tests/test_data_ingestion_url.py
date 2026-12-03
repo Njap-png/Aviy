@@ -97,7 +97,8 @@ def test_http_connection_uses_pinned_ip_without_resolving_hostname(monkeypatch):
     captured = {}
 
     class FakeSocket:
-        pass
+        def close(self):
+            return None
 
     def fake_create_connection(address, timeout, source_address):
         captured["address"] = address
@@ -160,6 +161,11 @@ def test_retrieval_provenance_exists_before_completion_report(
 
     monkeypatch.setattr(
         url_service,
+        "_resolve_url",
+        lambda url, hosts: ("https", "datasets.example.org", 443, ["93.184.216.34"]),
+    )
+    monkeypatch.setattr(
+        url_service,
         "_download",
         lambda url, allowed_hosts, timeout: (
             (json.dumps({"text": PASSAGE}) + "\\n").encode(),
@@ -208,8 +214,10 @@ def test_duplicate_intake_adds_missing_retrieval_provenance(
     tmp_path,
     monkeypatch,
 ):
+    from aviy.data_ingestion import service
     from aviy.data_ingestion.service import intake_bytes
 
+    monkeypatch.setattr(service, "run_batch", lambda *args, **kwargs: {"status": "COMPLETED"})
     monkeypatch.setattr(
         url_service,
         "_download",
