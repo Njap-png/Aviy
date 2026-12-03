@@ -27,6 +27,7 @@ from aviy.evaluation.trusted_evidence import (
     verify_evaluation_evidence,
     verify_training_evidence,
 )
+from aviy.evaluation.operator_trust import load_operator_trust_roots
 from aviy.inference.generation import GenerationConfig
 from aviy.inference.runtime import (
     MANIFEST_FILE,
@@ -220,7 +221,8 @@ def build_benchmark_run_contract(
     device: str = "cpu",
     training_evidence_path: str | Path | None = None,
     evaluation_evidence_path: str | Path | None = None,
-    trust_roots: dict[str, dict[str, str]] | None = None,
+    trust_roots_path: str | Path | None = None,
+    repository_root: str | Path | None = None,
     training_approval: TrainingApprovalHandle | None = None,
     training_scope: TrainingApprovalScope | None = None,
     tokenizer_approval: TrainingApprovalHandle | None = None,
@@ -266,32 +268,38 @@ def build_benchmark_run_contract(
         "capability_execution_permitted": False,
         "blocker": "trusted_evaluation_evidence_not_supplied",
     }
-    if all(value is not None for value in (
-        training_evidence_path, evaluation_evidence_path, trust_roots,
+    evidence_inputs_supplied = all(value is not None for value in (
+        training_evidence_path, evaluation_evidence_path,
         training_approval, training_scope, tokenizer_approval, tokenizer_scope,
-    )):
-        assert training_evidence_path is not None
-        assert evaluation_evidence_path is not None
-        assert trust_roots is not None
-        assert training_approval is not None
-        assert training_scope is not None
-        assert tokenizer_approval is not None
-        assert tokenizer_scope is not None
-        training_verification = verify_training_evidence(
-            training_evidence_path,
-            trust_roots=trust_roots,
-            artifact=readiness,
-            training_approval=training_approval,
-            training_scope=training_scope,
-            tokenizer_approval=tokenizer_approval,
-            tokenizer_scope=tokenizer_scope,
-        )
-        dataset_verification = verify_evaluation_evidence(
-            evaluation_evidence_path,
-            trust_roots=trust_roots,
-            suite_content_sha256=suite_content_hash,
-            case_ids=[case.case_id for case in suite.cases],
-        )
+    ))
+    if evidence_inputs_supplied:
+        if trust_roots_path is None or repository_root is None:
+            training_verification["blocker"] = "operator_trust_roots_not_supplied"
+        else:
+            assert training_evidence_path is not None
+            assert evaluation_evidence_path is not None
+            assert training_approval is not None
+            assert training_scope is not None
+            assert tokenizer_approval is not None
+            assert tokenizer_scope is not None
+            operator_roots = load_operator_trust_roots(
+                trust_roots_path, repository_root=repository_root
+            )
+            training_verification = verify_training_evidence(
+                training_evidence_path,
+                trust_roots=operator_roots,
+                artifact=readiness,
+                training_approval=training_approval,
+                training_scope=training_scope,
+                tokenizer_approval=tokenizer_approval,
+                tokenizer_scope=tokenizer_scope,
+            )
+            dataset_verification = verify_evaluation_evidence(
+                evaluation_evidence_path,
+                trust_roots=operator_roots,
+                suite_content_sha256=suite_content_hash,
+                case_ids=[case.case_id for case in suite.cases],
+            )
     artifact_hashes = readiness.get("file_sha256")
     model_config_hash = readiness.get("model_config_sha256")
     if not isinstance(artifact_hashes, dict) or not isinstance(model_config_hash, str):
@@ -352,7 +360,8 @@ def run_inference_benchmark(
     repeatability_runs: int = 1,
     training_evidence_path: str | Path | None = None,
     evaluation_evidence_path: str | Path | None = None,
-    trust_roots: dict[str, dict[str, str]] | None = None,
+    trust_roots_path: str | Path | None = None,
+    repository_root: str | Path | None = None,
     training_approval: TrainingApprovalHandle | None = None,
     training_scope: TrainingApprovalScope | None = None,
     tokenizer_approval: TrainingApprovalHandle | None = None,
@@ -373,7 +382,8 @@ def run_inference_benchmark(
         device=device,
         training_evidence_path=training_evidence_path,
         evaluation_evidence_path=evaluation_evidence_path,
-        trust_roots=trust_roots,
+        trust_roots_path=trust_roots_path,
+        repository_root=repository_root,
         training_approval=training_approval,
         training_scope=training_scope,
         tokenizer_approval=tokenizer_approval,
