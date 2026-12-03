@@ -1,12 +1,22 @@
-"""Governed local dataset intake for Aviy."""
-
+from aviy.data_ingestion.record_rights import (
+    RecordRightsError,
+    assess_candidate_dataset_readiness,
+    inspect_record_rights_reviews,
+    read_candidate_rights_audit,
+    record_candidate_rights_review,
+)
 from aviy.data_ingestion.service import intake_bytes, intake_file, read_history
 from aviy.data_ingestion.source_registry import SourceRegistryError, SourceRegistryStore
 
 __all__ = [
+    "RecordRightsError",
     "SourceRegistryError",
     "SourceRegistryStore",
+    "assess_candidate_dataset_readiness",
+    "inspect_record_rights_reviews",
     "intake_bytes",
     "intake_file",
+    "read_candidate_rights_audit",
     "read_history",
+    "record_candidate_rights_review",
 ]
