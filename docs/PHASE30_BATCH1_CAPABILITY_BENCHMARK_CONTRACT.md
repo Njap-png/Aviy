@@ -11,19 +11,16 @@ Batch 1 introduces a read-only preflight and a provenance-bound contract for fut
 - `BenchmarkSuite.validate(require_all_dimensions=False)` supports focused suites while preserving the existing all-dimensions default.
 - `run_benchmark(..., require_all_dimensions=False)` reports only dimensions represented by the supplied cases.
 - `build_benchmark_run_contract` binds the model artifact manifest, model weights, tokenizer, model configuration, evaluation-suite manifest, scorer implementation, generation settings, seed, and runtime environment.
-- Evaluation suite manifests must identify an English suite, matching case IDs, complete provenance, and a verified rights review.
+- Evaluation suite manifests must identify an English suite, matching case IDs, and declare provenance and rights-review metadata. These declarations are not treated as independent verification.
 - The only scorer currently supplied is normalized exact match. It is not a general measure of reasoning, factuality, calibration, safety, or instruction-following quality.
 
 ## Explicit execution blocker
 
 The current inference artifact format and runtime do not independently verify completed training provenance. The inference runtime itself reports training status as unverified. A hash-valid artifact can therefore still contain randomly initialized weights.
 
-For that reason, the Batch 1 contract records:
+The suite-manifest fields are also declarations only: Batch 1 has no trusted verifier for evaluation-dataset rights or provenance. The Batch 1 contract therefore records both training and evaluation-data verification as unverified, with execution disabled.
 
-- `training_provenance.status = unverified_by_inference_runtime`
-- `capability_execution_permitted = false`
-
-`run_inference_benchmark` fails closed until a trusted verifier binds the exported weights to a completed, authorized training run and its dataset/approval provenance. This is intentional: Batch 1 must not produce plausible-looking scores from an untrained random model.
+For that reason, `run_inference_benchmark` fails closed until trusted verifiers bind the exported weights to a completed, authorized training run and independently validate the evaluation dataset's rights and provenance. This is intentional: Batch 1 must not produce plausible-looking scores from an untrained random model.
 
 ## Synthetic tests
 
