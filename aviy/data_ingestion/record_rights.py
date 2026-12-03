@@ -158,13 +158,17 @@ def _store_evidence(
     if sum(len(data) for data in snapshots.values()) > _MAX_EVIDENCE_TOTAL_BYTES:
         raise RecordRightsError("Combined rights evidence exceeds 20 MiB.")
 
-    root = _evidence_root(package)
-    references: list[dict[str, Any]] = []
+    validated: list[tuple[str, bytes, str]] = []
     for uri, data in sorted(snapshots.items()):
         digest = hashlib.sha256(data).hexdigest()
         supplied = expected_sha256.get(uri)
         if not isinstance(supplied, str) or not _SHA256.fullmatch(supplied) or supplied != digest:
             raise RecordRightsError("Rights evidence SHA-256 mismatch.")
+        validated.append((uri, data, digest))
+
+    root = _evidence_root(package)
+    references: list[dict[str, Any]] = []
+    for uri, data, digest in validated:
         parent = root / digest[:2]
         if parent.is_symlink():
             raise RecordRightsError("Rights evidence shard cannot be a symlink.")
@@ -305,6 +309,7 @@ def _read_rights_events(package: Path) -> list[dict[str, Any]]:
             not isinstance(event.get("record_id"), str) or not event["record_id"].strip()
             or not isinstance(event.get("reviewer"), str) or not event["reviewer"].strip()
             or event.get("source_rights_review_decision") != "APPROVE_SCOPE"
+            or event.get("decision") not in _RIGHTS_DECISIONS
             or event.get("rights_basis") not in _RIGHTS_BASES
             or not all(
                 isinstance(event.get(field), str) and event[field].strip()
