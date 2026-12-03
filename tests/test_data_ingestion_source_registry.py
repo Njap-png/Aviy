@@ -187,3 +187,14 @@ def test_rights_review_record_tampering_is_detected(registry_state):
         registry.get_source("sample-source")
 
 
+
+def test_retained_evidence_snapshot_tampering_is_detected(registry_state, tmp_path):
+    registry, tokens = registry_state
+    registry.register_source(metadata(), tokens["registrant"])
+    review(registry, tokens)
+    path = registry.sources_dir / "sample-source.json"
+    document = json.loads(path.read_text(encoding="utf-8"))
+    snapshot = registry.root / document["rights_review"]["evidence"][0]["snapshot"]
+    snapshot.write_bytes(b"altered evidence content")
+    with pytest.raises(SourceRegistryError, match="snapshot integrity"):
+        registry.get_source("sample-source")
