@@ -174,3 +174,16 @@ def test_registry_detects_metadata_tampering(registry_state):
     path.write_text(json.dumps(document), encoding="utf-8")
     with pytest.raises(SourceRegistryError, match="fingerprint"):
         registry.get_source("sample-source")
+
+def test_rights_review_record_tampering_is_detected(registry_state):
+    registry, tokens = registry_state
+    registry.register_source(metadata(), tokens["registrant"])
+    review(registry, tokens)
+    path = registry.sources_dir / "sample-source.json"
+    document = json.loads(path.read_text(encoding="utf-8"))
+    document["rights_review"]["decision"] = "CONFLICT"
+    path.write_text(json.dumps(document), encoding="utf-8")
+    with pytest.raises(SourceRegistryError, match="record fingerprint"):
+        registry.get_source("sample-source")
+
+
