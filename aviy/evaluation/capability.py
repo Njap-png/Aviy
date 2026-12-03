@@ -17,7 +17,7 @@ from typing import Any
 
 import torch
 
-from aviy.evaluation.benchmarks import (
+from aviy.evaluation.trusted_evidence import (\n    verify_evaluation_evidence,\n    verify_training_evidence,\n)\nfrom aviy.evaluation.benchmarks import (
     BenchmarkSuite,
     normalize_for_comparison,
     run_benchmark,
@@ -251,7 +251,7 @@ def build_benchmark_run_contract(
 
     contract: dict[str, object] = {
         "format": BENCHMARK_CONTRACT_FORMAT,
-        "claim_type": "preflight_only_training_provenance_unverified",
+        "claim_type": "preflight_with_independent_signed_evidence_checks",
         "training_provenance": {
             "status": "unverified_by_inference_runtime",
             "capability_execution_permitted": False,
