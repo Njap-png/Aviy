@@ -88,6 +88,12 @@ def _source_context(
         raise RecordRightsError(
             "Source-level rights scope must be approved before record review."
         )
+    if (
+        provenance.get("rights_review_human_only") is not True
+        or provenance.get("legal_rights_independently_verified") is not False
+        or provenance.get("public_domain_status") != "UNVERIFIED"
+    ):
+        raise RecordRightsError("Source provenance contains an invalid rights authority state.")
     metadata_fingerprint = provenance.get("source_registry_metadata_fingerprint")
     record_fingerprint = provenance.get("source_registry_record_fingerprint")
     if not isinstance(metadata_fingerprint, str) or not _SHA256.fullmatch(metadata_fingerprint):
