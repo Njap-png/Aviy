@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import base64
 import json
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -21,7 +22,7 @@ from aviy.evaluation.trusted_evidence import (
 )
 
 
-def _signed_file(path: Path, payload: dict[str, object], key: Ed25519PrivateKey) -> str:
+def _signed_file(path: Path, payload: Mapping[str, object], key: Ed25519PrivateKey) -> str:
     public = key.public_key().public_bytes(
         encoding=serialization.Encoding.Raw,
         format=serialization.PublicFormat.Raw,
