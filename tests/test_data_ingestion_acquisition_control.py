@@ -125,7 +125,6 @@ def _execution_metadata(url):
     }
 
 
-
 def _approved_registry(tmp_path, store, admin, url):
     auth = store.authentication
     auth.register("rights-reviewer", "Strong-review-password-456", ["admin"])
@@ -266,8 +265,6 @@ def test_execute_run_hash_mismatch_never_calls_intake(tmp_path, monkeypatch, sta
     assert not (tmp_path / "ingestion").exists()
 
 
-
-
 def test_execute_run_holds_unreviewed_registry_source_before_download(tmp_path, monkeypatch, state):
     store, admin, _ = state
     url = "https://datasets.example.org/one.jsonl"
@@ -294,7 +291,6 @@ def test_execute_run_holds_unreviewed_registry_source_before_download(tmp_path, 
     assert failed["status"] == "FAILED"
     assert failed["items"][0]["status"] == "FAILED"
     assert not (tmp_path / "ingestion").exists()
-
 
 
 def test_execute_run_rechecks_rights_review_before_intake(tmp_path, monkeypatch, state):
