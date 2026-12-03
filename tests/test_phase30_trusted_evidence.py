@@ -35,7 +35,7 @@ class SyntheticApprovalAuthority:
         if approval_id in self.expired:
             raise PermissionError("Training approval is expired.")
         actual = self.scopes.get(approval_id)
-        if actual != expected_scope:
+        if actual is None or actual != expected_scope:
             raise PermissionError("Training approval scope does not match.")
         return {"approval_id": approval_id, "scope": asdict(actual)}
 
