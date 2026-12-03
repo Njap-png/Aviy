@@ -213,6 +213,10 @@ def test_execute_run_verifies_manifest_before_intake(tmp_path, monkeypatch, stat
     assert provenance["declared_source_revision"] == item.revision
     assert provenance["source_revision_independently_verified"] is False
     assert provenance["public_domain_status"] == "UNVERIFIED"
+    assert provenance["rights_review_decision"] == "APPROVE_SCOPE"
+    assert provenance["rights_reviewed_by"] == "rights-reviewer"
+    assert len(provenance["rights_evidence"]) == 2
+    assert len(provenance["rights_review_history"]) == 1
     assert provenance["records_approved_for_training"] is False
     assert provenance["tokenizer_training_authorized"] is False
     assert provenance["pretraining_authorized"] is False
