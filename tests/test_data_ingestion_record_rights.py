@@ -1,6 +1,7 @@
 import hashlib
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -99,12 +100,12 @@ def _content_and_privacy_reviews(ingestion_id: str, root: Path):
     )
 
 
-def _record_rights(ingestion_id: str, root: Path, **overrides):
+def _record_rights(ingestion_id: str, root: Path, **overrides: Any):
     snapshots = {
         LICENSE_URI: b"Synthetic record-specific license evidence.",
         WORK_URI: b"Synthetic underlying work and rights evidence.",
     }
-    arguments = {
+    arguments: dict[str, Any] = {
         "decision": "APPROVE_SCOPE",
         "reviewer": "rights-reviewer",
         "rights_basis": "OPEN_LICENSE_CLAIM",
@@ -128,7 +129,7 @@ def _record_rights(ingestion_id: str, root: Path, **overrides):
 
 
 def test_record_rights_review_binds_content_source_and_evidence(tmp_path):
-    ingestion_id, package = _package(tmp_path)
+    ingestion_id, _ = _package(tmp_path)
     root = tmp_path / "candidates"
     _content_and_privacy_reviews(ingestion_id, root)
 
