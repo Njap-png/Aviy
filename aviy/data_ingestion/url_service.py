@@ -1,21 +1,13 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import hashlib
+import http.client
 import ipaddress
-import json
 import socket
 import ssl
 from datetime import UTC, datetime
 from pathlib import Path
-from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlsplit
-from urllib.request import (
-    HTTPRedirectHandler,
-    HTTPSHandler,
-    ProxyHandler,
-    Request,
-    build_opener,
-)
 
 from aviy.data_ingestion.service import intake_bytes
 
@@ -34,24 +26,28 @@ ALLOWED_CONTENT_TYPES = {
 }
 
 
-class _NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
 def _normalized_hosts(hosts: list[str]) -> set[str]:
     if not hosts:
         raise ValueError("At least one explicit --allowed-host is required.")
-    normalized = set()
+    normalized: set[str] = set()
     for host in hosts:
-        candidate = host.strip().rstrip(".").encode("idna").decode("ascii").lower()
-        if not candidate or "/" in candidate or ":" in candidate:
+        value = host.strip().rstrip(".")
+        if not value:
             raise ValueError(f"Invalid allowed hostname: {host!r}")
+        try:
+            candidate = ipaddress.ip_address(value).compressed.lower()
+        except ValueError:
+            if "/" in value or ":" in value or "@" in value:
+                raise ValueError(f"Invalid allowed hostname: {host!r}")
+            candidate = value.encode("idna").decode("ascii").lower()
         normalized.add(candidate)
     return normalized
 
 
-def _validate_url(url: str, allowed_hosts: set[str]) -> str:
+def _resolve_url(
+    url: str,
+    allowed_hosts: set[str],
+) -> tuple[str, str, int, list[str]]:
     try:
         parsed = urlsplit(url)
         hostname = parsed.hostname
@@ -59,107 +55,209 @@ def _validate_url(url: str, allowed_hosts: set[str]) -> str:
     except ValueError as exc:
         raise ValueError(f"Invalid dataset URL: {exc}") from exc
 
-    if parsed.scheme.lower() not in {"http", "https"}:
+    scheme = parsed.scheme.lower()
+    if scheme not in {"http", "https"}:
         raise ValueError("Only HTTP and HTTPS dataset URLs are supported.")
     if not hostname or parsed.username is not None or parsed.password is not None:
         raise ValueError("URL must have a hostname and must not contain credentials.")
     if parsed.fragment:
         raise ValueError("URL fragments are not permitted.")
-    hostname = hostname.rstrip(".").encode("idna").decode("ascii").lower()
-    if hostname not in allowed_hosts:
-        raise ValueError(f"Hostname is not allowlisted: {hostname}")
+
+    try:
+        normalized_host = ipaddress.ip_address(hostname).compressed.lower()
+    except ValueError:
+        normalized_host = hostname.rstrip(".").encode("idna").decode("ascii").lower()
+
+    if normalized_host not in allowed_hosts:
+        raise ValueError(f"Hostname is not allowlisted: {normalized_host}")
     if port is not None and port not in {80, 443}:
         raise ValueError("Only standard HTTP/HTTPS ports 80 and 443 are permitted.")
 
-    # Reject private, loopback, link-local, reserved, multicast and other
-    # non-global destinations, including literal IP addresses.
+    effective_port = port or (443 if scheme == "https" else 80)
     try:
-        literal = ipaddress.ip_address(hostname)
+        literal = ipaddress.ip_address(normalized_host)
     except ValueError:
         literal = None
+
     if literal is not None:
-        if not literal.is_global:
-            raise ValueError("Dataset URL resolves to a non-public IP address.")
+        addresses = [literal.compressed]
     else:
         try:
-            addresses = {
-                item[4][0]
-                for item in socket.getaddrinfo(
-                    hostname, port or (443 if parsed.scheme == "https" else 80),
-                    type=socket.SOCK_STREAM,
-                )
-            }
+            answers = socket.getaddrinfo(
+                normalized_host,
+                effective_port,
+                type=socket.SOCK_STREAM,
+            )
         except OSError as exc:
             raise ValueError(f"Could not resolve dataset host: {exc}") from exc
-        if not addresses:
-            raise ValueError("Dataset hostname did not resolve to an address.")
-        for address in addresses:
-            if not ipaddress.ip_address(address).is_global:
-                raise ValueError(
-                    "Dataset hostname resolves to a non-public IP address."
-                )
+        resolved_addresses: set[str] = set()
+        for answer in answers:
+            sockaddr = answer[4]
+            if (
+                not isinstance(sockaddr, tuple)
+                or not sockaddr
+                or not isinstance(sockaddr[0], str)
+            ):
+                raise ValueError("DNS resolver returned an invalid address.")
+            resolved_addresses.add(sockaddr[0].split("%", 1)[0])
+        addresses = sorted(resolved_addresses)
+
+    if not addresses:
+        raise ValueError("Dataset hostname did not resolve to an address.")
+
+    # Fail closed if even one DNS answer is non-public. The returned addresses
+    # are the exact addresses used by the connection; no second DNS lookup occurs.
+    for address in addresses:
+        if not ipaddress.ip_address(address).is_global:
+            raise ValueError(
+                "Dataset hostname resolves to a non-public IP address."
+            )
+
+    return scheme, normalized_host, effective_port, addresses
+
+
+def _validate_url(url: str, allowed_hosts: set[str]) -> str:
+    _resolve_url(url, allowed_hosts)
     return url
 
 
-def _download(url: str, allowed_hosts: set[str], timeout: int) -> tuple[bytes, str, str]:
+class _PinnedHTTPConnection(http.client.HTTPConnection):
+    """HTTP connection that connects to a previously validated numeric IP."""
+
+    def __init__(
+        self,
+        host: str,
+        port: int,
+        pinned_ip: str,
+        timeout: int,
+    ) -> None:
+        super().__init__(host, port=port, timeout=timeout)
+        self._pinned_ip = pinned_ip
+
+    def connect(self) -> None:
+        self.sock = socket.create_connection(
+            (self._pinned_ip, self.port),
+            self.timeout,
+            None,
+        )
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    """HTTPS connection pinned to an IP while verifying the original hostname."""
+
+    def __init__(
+        self,
+        host: str,
+        port: int,
+        pinned_ip: str,
+        timeout: int,
+        context: ssl.SSLContext,
+    ) -> None:
+        super().__init__(host, port=port, timeout=timeout, context=context)
+        self._pinned_ip = pinned_ip
+        self._ssl_context = context
+        self._tls_server_name = host.strip("[]")
+
+    def connect(self) -> None:
+        raw_socket = socket.create_connection(
+            (self._pinned_ip, self.port),
+            self.timeout,
+            None,
+        )
+        try:
+            self.sock = self._ssl_context.wrap_socket(
+                raw_socket,
+                server_hostname=self._tls_server_name,
+            )
+        except BaseException:
+            raw_socket.close()
+            raise
+
+
+def _download(
+    url: str,
+    allowed_hosts: set[str],
+    timeout: int,
+) -> tuple[bytes, str, str]:
     context = ssl.create_default_context()
-    opener = build_opener(
-        ProxyHandler({}),
-        _NoRedirect(),
-        HTTPSHandler(context=context),
-    )
     current_url = url
 
     for redirect_number in range(MAX_REDIRECTS + 1):
-        _validate_url(current_url, allowed_hosts)
-        request = Request(
+        scheme, hostname, port, addresses = _resolve_url(
             current_url,
-            headers={
-                "User-Agent": "Aviy-Dataset-Ingestion/1.0",
-                "Accept": (
-                    "application/json, application/x-ndjson, text/plain, "
-                    "text/csv, application/octet-stream"
-                ),
-            },
-            method="GET",
+            allowed_hosts,
         )
+        parsed = urlsplit(current_url)
+        target = parsed.path or "/"
+        if parsed.query:
+            target = f"{target}?{parsed.query}"
+
+        pinned_ip = addresses[0]
+        connection_host = f"[{hostname}]" if ":" in hostname else hostname
+        if scheme == "https":
+            connection: http.client.HTTPConnection = _PinnedHTTPSConnection(
+                connection_host,
+                port,
+                pinned_ip,
+                timeout,
+                context,
+            )
+        else:
+            connection = _PinnedHTTPConnection(
+                connection_host,
+                port,
+                pinned_ip,
+                timeout,
+            )
+
         try:
-            response = opener.open(request, timeout=timeout)
-        except HTTPError as exc:
-            if exc.code in {301, 302, 303, 307, 308}:
-                location = exc.headers.get("Location")
-                exc.close()
+            connection.request(
+                "GET",
+                target,
+                headers={
+                    "User-Agent": "Aviy-Dataset-Ingestion/1.0",
+                    "Accept": (
+                        "application/json, application/x-ndjson, text/plain, "
+                        "text/csv, application/octet-stream"
+                    ),
+                    "Accept-Encoding": "identity",
+                },
+            )
+            response = connection.getresponse()
+
+            if response.status in {301, 302, 303, 307, 308}:
+                location = response.getheader("Location")
                 if not location:
                     raise ValueError("Redirect response did not include Location.")
                 if redirect_number >= MAX_REDIRECTS:
                     raise ValueError("Dataset URL exceeded the redirect limit.")
                 current_url = urljoin(current_url, location)
                 continue
-            raise ValueError(f"Dataset server returned HTTP {exc.code}.") from exc
-        except (URLError, OSError, TimeoutError) as exc:
-            raise ValueError(f"Dataset download failed: {exc}") from exc
 
-        with response:
-            final_url = response.geturl()
-            _validate_url(final_url, allowed_hosts)
-            content_type = (
-                response.headers.get_content_type().strip().lower()
-            )
+            if response.status < 200 or response.status >= 300:
+                raise ValueError(
+                    f"Dataset server returned HTTP {response.status}."
+                )
+
+            content_type_header = response.getheader("Content-Type", "")
+            content_type = content_type_header.split(";", 1)[0].strip().lower()
             if content_type not in ALLOWED_CONTENT_TYPES:
                 raise ValueError(
                     f"Unsupported dataset Content-Type: {content_type}"
                 )
-            declared_length = response.headers.get("Content-Length")
-            if declared_length:
-                try:
-                    if int(declared_length) > MAX_DOWNLOAD_BYTES:
-                        raise ValueError("Dataset exceeds the 50 MiB download limit.")
-                except ValueError as exc:
-                    if "50 MiB" in str(exc):
-                        raise
-                    raise ValueError("Invalid Content-Length header.") from exc
 
-            chunks = []
+            declared_length = response.getheader("Content-Length")
+            if declared_length is not None:
+                try:
+                    length = int(declared_length)
+                except ValueError as exc:
+                    raise ValueError("Invalid Content-Length header.") from exc
+                if length < 0:
+                    raise ValueError("Invalid Content-Length header.")
+                if length > MAX_DOWNLOAD_BYTES:
+                    raise ValueError("Dataset exceeds the 50 MiB download limit.")
+
+            chunks: list[bytes] = []
             total = 0
             while True:
                 chunk = response.read(min(CHUNK_SIZE, MAX_DOWNLOAD_BYTES + 1 - total))
@@ -169,9 +267,15 @@ def _download(url: str, allowed_hosts: set[str], timeout: int) -> tuple[bytes, s
                 if total > MAX_DOWNLOAD_BYTES:
                     raise ValueError("Dataset exceeds the 50 MiB download limit.")
                 chunks.append(chunk)
+
             if total == 0:
                 raise ValueError("Downloaded dataset is empty.")
-            return b"".join(chunks), final_url, content_type
+            return b"".join(chunks), current_url, content_type
+
+        except (OSError, http.client.HTTPException, ssl.SSLError, TimeoutError) as exc:
+            raise ValueError(f"Dataset download failed: {exc}") from exc
+        finally:
+            connection.close()
 
     raise ValueError("Dataset URL redirect processing failed.")
 
@@ -184,27 +288,27 @@ def download_and_intake(
     storage_root: str | Path = Path("data/ingestion"),
     timeout: int = 30,
 ) -> dict:
-    """Download an allowlisted dataset and submit bytes to existing ingestion.
+    """Download an allowlisted dataset without granting any training approval.
 
     This function does not establish public-domain status, approve records,
     authorize tokenizer training, or authorize model pretraining.
     """
     if not isinstance(metadata, dict):
         raise TypeError("Source metadata must be a JSON object.")
-    if not isinstance(timeout, int) or isinstance(timeout, bool) or not 1 <= timeout <= 120:
+    if (
+        not isinstance(timeout, int)
+        or isinstance(timeout, bool)
+        or not 1 <= timeout <= 120
+    ):
         raise ValueError("timeout must be between 1 and 120 seconds.")
 
     hosts = _normalized_hosts(allowed_hosts)
-    _validate_url(url, hosts)
-
-    declared_source_uri = metadata.get("source_uri")
-    if declared_source_uri != url:
+    if metadata.get("source_uri") != url:
         raise ValueError(
             "Metadata source_uri must exactly match the supplied dataset URL."
         )
 
-    parsed_path = urlsplit(url).path
-    filename = Path(parsed_path).name
+    filename = Path(urlsplit(url).path).name
     suffix = Path(filename).suffix.lower()
     if not filename or suffix not in SUPPORTED_SUFFIXES:
         raise ValueError(
@@ -214,16 +318,6 @@ def download_and_intake(
     content, final_url, content_type = _download(url, hosts, timeout)
     digest = hashlib.sha256(content).hexdigest()
     retrieved_at = datetime.now(UTC).isoformat()
-
-    ingestion = intake_bytes(
-        filename,
-        content,
-        metadata,
-        storage_root=Path(storage_root),
-        file_format=suffix.lstrip("."),
-    )
-
-    run_dir = Path(storage_root) / "runs" / ingestion["ingestion_id"]
     provenance = {
         "schema_version": "1.0",
         "original_url": url,
@@ -240,12 +334,21 @@ def download_and_intake(
         "pretraining_authorized": False,
         "training_started": False,
     }
-    sidecar = run_dir / "url_retrieval_provenance.json"
-    sidecar.write_text(
-        json.dumps(provenance, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-        newline="\n",
+
+    storage = Path(storage_root).expanduser().resolve()
+    ingestion = intake_bytes(
+        filename,
+        content,
+        metadata,
+        storage_root=storage,
+        file_format=suffix.lstrip("."),
+        retrieval_provenance=provenance,
     )
+
+    run_dir = storage / "runs" / ingestion["ingestion_id"]
+    sidecar = run_dir / "url_retrieval_provenance.json"
+    if not sidecar.is_file():
+        raise RuntimeError("Ingestion completed without retrieval provenance.")
 
     return {
         "status": "URL_DOWNLOADED_AND_INGESTED",
