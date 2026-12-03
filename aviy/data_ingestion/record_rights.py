@@ -122,20 +122,23 @@ def _source_context(
     source_uri = report.get("source_uri")
     revision = report.get("source_revision")
     license_id = report.get("declared_license_id")
-    expected = {
+    expected_values = {
         "source_id": source_id,
         "source_uri": source_uri,
         "source_revision": revision,
         "license_id": license_id,
     }
-    for field, value in expected.items():
+    for field, value in expected_values.items():
         if not isinstance(value, str) or not value.strip():
             raise RecordRightsError(f"Candidate report is missing {field}.")
         if record.get(field) != value:
             raise RecordRightsError(
                 f"Candidate record {field} differs from its source report."
             )
-    if rights_basis not in _RIGHTS_BASES:
+    expected: dict[str, str] = {
+        field: str(value) for field, value in expected_values.items()
+    }
+    if not isinstance(rights_basis, str) or rights_basis not in _RIGHTS_BASES:
         raise RecordRightsError("Source registry rights basis is not eligible.")
     return {
         **expected,
@@ -246,6 +249,7 @@ def _verify_evidence(package: Path, references: object) -> None:
             or not _SHA256.fullmatch(digest)
             or type(size) is not int
             or not 1 <= size <= _MAX_EVIDENCE_ITEM_BYTES
+            or not isinstance(relative, str)
             or relative != f"rights_evidence/{digest[:2]}/{digest}.evidence"
         ):
             raise RecordRightsError("Record rights evidence metadata is invalid.")
@@ -358,7 +362,7 @@ def _read_rights_events(package: Path) -> list[dict[str, Any]]:
         payload = {key: value for key, value in event.items() if key != "event_sha256"}
         if _sha256_bytes(_canonical_json(payload)) != event["event_sha256"]:
             raise RecordRightsError("Record rights audit event hash mismatch.")
-        event_ids.add(event_id)
+        event_ids.add(canonical_id)
         previous_hash = event["event_sha256"]
         events.append(event)
     return events
