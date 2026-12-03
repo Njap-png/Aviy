@@ -123,7 +123,9 @@ def test_focused_benchmark_reports_only_present_dimensions():
     )
 
     assert report["cases"] == 2
-    assert set(report["dimensions"]) == {"language_generation", "mathematics"}
+    dimensions = report["dimensions"]
+    assert isinstance(dimensions, dict)
+    assert set(dimensions) == {"language_generation", "mathematics"}
     assert report["accuracy"] == 1.0
 
 
@@ -147,7 +149,9 @@ def test_contract_binds_artifact_suite_scorer_and_generation(tmp_path):
     assert contract["evaluation_dataset"]["suite_manifest_sha256"]
     assert contract["scorer"]["id"] == "normalized_exact_match"
     assert contract["seed"] == 17
-    assert contract["training_provenance"]["capability_execution_permitted"] is False
+    training_provenance = contract["training_provenance"]
+    assert isinstance(training_provenance, dict)
+    assert training_provenance["capability_execution_permitted"] is False
 
 
 def test_contract_rejects_suite_manifest_case_id_mismatch(tmp_path):
