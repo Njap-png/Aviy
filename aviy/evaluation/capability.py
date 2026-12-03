@@ -66,7 +66,7 @@ def _read_json_object(path: Path, description: str) -> dict[str, Any]:
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ValueError(f"{description} is missing or invalid JSON") from exc
     if not isinstance(value, dict):
-        raise ValueError(f"{description} must be a JSON object")
+        raise TypeError(f"{description} must be a JSON object")
     return value
 
 
@@ -230,7 +230,7 @@ def build_benchmark_run_contract(
     artifact_hashes = readiness.get("file_sha256")
     model_config_hash = readiness.get("model_config_sha256")
     if not isinstance(artifact_hashes, dict) or not isinstance(model_config_hash, str):
-        raise ValueError("Verified artifact fingerprints are incomplete")
+        raise TypeError("Verified artifact fingerprints have invalid types")
 
     contract: dict[str, object] = {
         "format": BENCHMARK_CONTRACT_FORMAT,
