@@ -9,11 +9,11 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from aviy.evaluation.operator_preflight import (
+from aviy.evaluation.operator_preflight import build_operator_preflight
+from aviy.evaluation.operator_trust import (
     MAX_TRUST_ROOTS_BYTES,
     TRUST_ROOTS_FORMAT,
     TRUST_ROOTS_VERSION,
-    build_operator_preflight,
     load_operator_trust_roots,
 )
 
