@@ -104,7 +104,7 @@ def load_operator_trust_roots(
             raise PermissionError("trust_roots_key_id_invalid")
         if key_id in roots:
             raise PermissionError("trust_roots_duplicate_key_id")
-        if role not in ALLOWED_ROLES:
+        if not isinstance(role, str) or role not in ALLOWED_ROLES:
             raise PermissionError("trust_roots_role_invalid")
         if not isinstance(public_text, str):
             raise PermissionError("trust_roots_public_key_invalid")
