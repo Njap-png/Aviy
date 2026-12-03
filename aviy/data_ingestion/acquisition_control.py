@@ -407,9 +407,10 @@ class AcquisitionControlStore:
 
         url = item["url"]
         try:
-            source_metadata = source_registry.resolve_for_acquisition(
+            source_entry = source_registry.resolve_entry_for_acquisition(
                 item["source_id"], source_uri=url, revision=item["revision"]
             )
+            source_metadata = source_entry["metadata"]
         except SourceRegistryError as exc:
             self._fail_item(run_id, item_index, token, "source_registry_or_rights_review_blocked")
             raise AcquisitionError("Source registry or independent rights review blocked acquisition.") from exc
@@ -455,6 +456,13 @@ class AcquisitionControlStore:
                 "manifest_fingerprint": run["manifest_fingerprint"],
                 "declared_source_revision": item["revision"],
                 "source_revision_independently_verified": False,
+                "source_registry_metadata_fingerprint": source_entry["metadata_fingerprint"],
+                "source_registry_record_fingerprint": source_entry["record_fingerprint"],
+                "rights_review_decision": source_entry["rights_review"]["decision"],
+                "rights_reviewed_by": source_entry["rights_review"]["reviewed_by"],
+                "rights_reviewed_at": source_entry["rights_review"]["reviewed_at"],
+                "rights_evidence": source_entry["rights_review"]["evidence"],
+                "rights_review_human_only": True,
                 "legal_rights_independently_verified": False,
                 "public_domain_status": "UNVERIFIED",
                 "records_approved_for_training": False,
