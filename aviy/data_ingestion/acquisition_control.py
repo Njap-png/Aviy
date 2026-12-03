@@ -402,6 +402,13 @@ class AcquisitionControlStore:
                 self._fail_item(run_id, item_index, token, "retrieved_record_count_does_not_match_manifest")
                 raise AcquisitionError("Retrieved record count mismatched manifest; run failed closed.")
 
+            # Recheck the administrator policy after network I/O and immediately
+            # before intake, so a mid-download policy change cannot authorize intake.
+            active_policy = self.load_policy()
+            if active_policy["fingerprint"] != run["policy_fingerprint"]:
+                self._fail_item(run_id, item_index, token, "active_policy_changed_during_retrieval")
+                raise AcquisitionError("Active acquisition policy changed before intake.")
+
             provenance = {
                 "schema_version": "1.0",
                 "original_url": url,

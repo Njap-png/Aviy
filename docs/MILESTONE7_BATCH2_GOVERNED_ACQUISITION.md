@@ -19,10 +19,22 @@ IDs, and unapproved hosts are rejected. Manifest versions are immutable and
 bound to the policy fingerprint used to create them.
 
 Run IDs are deterministic for a manifest version. Reopening a run returns its
-existing state. Each item completes only when retrieved SHA-256 and byte length
-match the manifest. Mismatches durably fail the run; changed content cannot be
-substituted on retry. Completed entries are idempotent. Failed and completed
-runs are terminal. Training authorization flags remain false.
+existing state. `execute_run` retrieves pending entries sequentially using the
+pinned-IP downloader, checks caller-supplied source metadata, verifies exact
+SHA-256, byte length, and parsed record count before calling intake, then
+persists ingestion IDs and completion state. A policy fingerprint is checked
+again immediately before intake. A crash after intake but before run-state
+publication can safely retry through intake's duplicate-submission handling.
+Mismatches durably fail the run; changed content cannot be substituted on
+retry. Completed entries are idempotent. Failed and completed runs are
+terminal. Training authorization flags remain false.
+
+The execution API receives source metadata from its caller; it does not yet
+resolve that metadata from a central source registry. The manifest revision is
+compared with the supplied metadata only and is recorded as declared
+provenance, not independently verified against the remote provider. Redirects
+are revalidated against the administrator host allowlist, and the manifest
+content hash protects the bytes even when a redirect changes the final URL.
 
 The store uses atomic same-directory replacement and in-process locking. It is
 intended for a single acquisition-controller process, not shared independent
