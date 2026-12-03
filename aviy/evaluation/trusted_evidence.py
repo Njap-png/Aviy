@@ -12,6 +12,7 @@ import hashlib
 import json
 import stat
 from collections.abc import Mapping
+from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -169,15 +170,10 @@ def verify_training_evidence(
         raise PermissionError("training_evidence_does_not_match_model_artifact")
     if not isinstance(payload.get("training_run_id"), str) or not payload["training_run_id"].strip():
         raise PermissionError("training_evidence_missing_training_run_id")
-    if training_record.get("scope") != training_scope.__dict__ and training_record.get("scope") != {
-        "stage": training_scope.stage,
-        "dataset_fingerprint": training_scope.dataset_fingerprint,
-        "source_registry_fingerprint": training_scope.source_registry_fingerprint,
-        "corpus_manifest_fingerprint": training_scope.corpus_manifest_fingerprint,
-        "tokenizer_fingerprint": training_scope.tokenizer_fingerprint,
-        "training_configuration_fingerprint": training_scope.training_configuration_fingerprint,
-    }:
+    if training_record.get("scope") != asdict(training_scope):
         raise PermissionError("m7_training_approval_scope_mismatch")
+    if tokenizer_record.get("scope") != asdict(tokenizer_scope):
+        raise PermissionError("m7_tokenizer_approval_scope_mismatch")
     return {
         "status": "verified",
         "evidence_sha256": evidence_hash,
