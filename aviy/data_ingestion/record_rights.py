@@ -332,11 +332,18 @@ def _read_rights_events(package: Path) -> list[dict[str, Any]]:
         ):
             if not isinstance(event.get(field), str) or not _SHA256.fullmatch(event[field]):
                 raise RecordRightsError(f"Invalid rights audit fingerprint: {field}.")
-        permitted_uses = event.get("permitted_uses")
+        raw_permitted_uses = event.get("permitted_uses")
+        permitted_uses: list[str] | None = None
+        if isinstance(raw_permitted_uses, list) and all(
+            isinstance(stage, str) for stage in raw_permitted_uses
+        ):
+            permitted_uses = [
+                stage for stage in raw_permitted_uses if isinstance(stage, str)
+            ]
         permitted_uses_valid = (
-            isinstance(permitted_uses, list)
+            permitted_uses is not None
             and bool(permitted_uses)
-            and all(isinstance(stage, str) and stage in _TRAINING_STAGES for stage in permitted_uses)
+            and all(stage in _TRAINING_STAGES for stage in permitted_uses)
         )
         invalid_fields: list[str] = []
         checks = {
@@ -346,11 +353,13 @@ def _read_rights_events(package: Path) -> list[dict[str, Any]]:
             "decision": event.get("decision") in _RIGHTS_DECISIONS,
             "rights_basis": event.get("rights_basis") in _RIGHTS_BASES,
             "permitted_uses": (
-                permitted_uses_valid
+                permitted_uses is not None
+                and bool(permitted_uses)
+                and all(stage in _TRAINING_STAGES for stage in permitted_uses)
                 and permitted_uses == sorted(set(permitted_uses))
             ),
             "base_pretraining_basis": not (
-                permitted_uses_valid
+                permitted_uses is not None
                 and "base_pretraining" in permitted_uses
                 and event.get("rights_basis") != "PUBLIC_DOMAIN_CLAIM"
             ),
