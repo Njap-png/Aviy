@@ -71,7 +71,7 @@ def _verify_envelope(
     if not isinstance(expires_at, str):
         raise PermissionError("evidence_expiry_missing")
     try:
-        expiry = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+        expiry = datetime.fromisoformat(expires_at)
     except ValueError as exc:
         raise PermissionError("evidence_expiry_invalid") from exc
     if expiry.tzinfo is None or expiry <= datetime.now(UTC):
