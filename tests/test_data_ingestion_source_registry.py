@@ -205,7 +205,7 @@ def test_retained_evidence_snapshot_tampering_is_detected(registry_state):
 def test_rights_review_history_preserves_decisions(registry_state):
     registry, tokens = registry_state
     registry.register_source(metadata(), tokens["registrant"])
-    approved = review(registry, tokens, decision="APPROVE_SCOPE")
+    review(registry, tokens, decision="APPROVE_SCOPE")
     held = review(registry, tokens, decision="HOLD")
     assert len(held["rights_review_history"]) == 2
     assert held["rights_review_history"][0]["decision"] == "APPROVE_SCOPE"
