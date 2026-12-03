@@ -285,7 +285,11 @@ def download_and_intake(
     """
     if not isinstance(metadata, dict):
         raise TypeError("Source metadata must be a JSON object.")
-    if not isinstance(timeout, int) or isinstance(timeout, bool) or not 1 <= timeout <= 120:
+    if (
+        not isinstance(timeout, int)
+        or isinstance(timeout, bool)
+        or not 1 <= timeout <= 120
+    ):
         raise ValueError("timeout must be between 1 and 120 seconds.")
 
     hosts = _normalized_hosts(allowed_hosts)

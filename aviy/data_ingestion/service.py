@@ -534,9 +534,13 @@ def intake_bytes(
                         existing_provenance = json.loads(
                             provenance_path.read_text(encoding="utf-8")
                         )
-                        if existing_provenance.get("sha256") != retrieval_provenance.get("sha256"):
+                        if (
+                            existing_provenance.get("sha256")
+                            != retrieval_provenance.get("sha256")
+                        ):
                             raise ValueError(
-                                "Existing ingestion has conflicting retrieval provenance."
+                                "Existing ingestion has conflicting "
+                                "retrieval provenance."
                             )
                     else:
                         _atomic_json(provenance_path, retrieval_provenance)

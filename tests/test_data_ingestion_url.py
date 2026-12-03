@@ -217,7 +217,11 @@ def test_duplicate_intake_adds_missing_retrieval_provenance(
     from aviy.data_ingestion import service
     from aviy.data_ingestion.service import intake_bytes
 
-    monkeypatch.setattr(service, "run_batch", lambda *args, **kwargs: {"status": "COMPLETED"})
+    monkeypatch.setattr(
+        service,
+        "run_batch",
+        lambda *args, **kwargs: {"status": "COMPLETED"},
+    )
     monkeypatch.setattr(
         url_service,
         "_download",
