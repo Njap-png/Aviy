@@ -64,7 +64,7 @@ def _is_english(value: object) -> bool:
 
 
 def _split(group_id: str, seed: int, ratios: tuple[float, float, float]) -> str:
-    digest = hashlib.sha256(f"{seed}:{group_id}".encode("utf-8")).hexdigest()
+    digest = hashlib.sha256(f"{seed}:{group_id}".encode()).hexdigest()
     fraction = int(digest, 16) / (1 << 256)
     if fraction < ratios[0]:
         return "train"
