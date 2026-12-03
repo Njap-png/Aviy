@@ -5,7 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from aviy.data_ingestion.training_manifest import inspect_training_readiness, verify_training_manifest
+from aviy.data_ingestion.training_manifest import (
+    inspect_training_readiness,
+    verify_training_manifest,
+)
 
 
 def test_base_pretraining_manifest_verification_fails_closed_without_record_level_public_domain_evidence(
