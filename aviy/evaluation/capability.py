@@ -17,7 +17,12 @@ from typing import Any
 
 import torch
 
-from aviy.evaluation.trusted_evidence import (\n    verify_evaluation_evidence,\n    verify_training_evidence,\n)\nfrom aviy.evaluation.benchmarks import (
+from aviy.evaluation.trusted_evidence import (
+    verify_evaluation_evidence,
+    verify_training_evidence,
+)
+
+from aviy.evaluation.benchmarks import (
     BenchmarkSuite,
     normalize_for_comparison,
     run_benchmark,
