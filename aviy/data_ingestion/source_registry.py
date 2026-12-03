@@ -112,6 +112,7 @@ class SourceRegistryStore:
                 "training_started": False,
             },
         }
+        document["record_fingerprint"] = _digest(document)
         path = self.sources_dir / f"{source_id}.json"
         with self._lock:
             if path.exists():
@@ -135,6 +136,10 @@ class SourceRegistryStore:
             raise SourceRegistryError("Source metadata fingerprint mismatch.")
         if document.get("source_id") != metadata.get("source_id"):
             raise SourceRegistryError("Source registry identity mismatch.")
+        fingerprint = document.get("record_fingerprint")
+        unsigned = {key: value for key, value in document.items() if key != "record_fingerprint"}
+        if not isinstance(fingerprint, str) or fingerprint != _digest(unsigned):
+            raise SourceRegistryError("Source registry record fingerprint mismatch.")
         return document
 
     def get_source(self, source_id: str) -> dict[str, Any]:
@@ -222,11 +227,12 @@ class SourceRegistryStore:
                 "REJECT": "REJECTED",
                 "CONFLICT": "CONFLICT",
             }[decision]
+            document["record_fingerprint"] = _digest({key: value for key, value in document.items() if key != "record_fingerprint"})
             _atomic_json(path, document)
             return document
 
-    def resolve_for_acquisition(self, source_id: str, *, source_uri: str, revision: str) -> dict[str, Any]:
-        """Return only a registered, independently reviewed source matching the manifest."""
+    def resolve_entry_for_acquisition(self, source_id: str, *, source_uri: str, revision: str) -> dict[str, Any]:
+        """Return a reviewed registry entry matching the exact manifest identity."""
         document = self.get_source(source_id)
         if document["registry_status"] != "RIGHTS_SCOPE_REVIEWED":
             raise SourceRegistryError("Source is held: an independent rights-scope review has not approved it.")
@@ -236,7 +242,11 @@ class SourceRegistryStore:
         review = document.get("rights_review")
         if not isinstance(review, dict) or review.get("decision") != "APPROVE_SCOPE":
             raise SourceRegistryError("Source rights review is missing or not approved.")
-        return dict(metadata)
+        return document
+
+    def resolve_for_acquisition(self, source_id: str, *, source_uri: str, revision: str) -> dict[str, Any]:
+        """Return metadata only after the source registry's review gate passes."""
+        return dict(self.resolve_entry_for_acquisition(source_id, source_uri=source_uri, revision=revision)["metadata"])
 
     def list_sources(self) -> list[dict[str, Any]]:
         with self._lock:
