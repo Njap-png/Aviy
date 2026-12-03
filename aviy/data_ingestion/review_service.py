@@ -334,6 +334,7 @@ def inspect_candidate_review_queue(
                 "rights_review_status": rights_reviews[record_id]["review_status"],
                 "rights_reviewer": rights_reviews[record_id]["reviewer"],
                 "rights_basis": rights_reviews[record_id]["rights_basis"],
+                "rights_permitted_uses": rights_reviews[record_id]["permitted_uses"],
                 "rights_jurisdiction": rights_reviews[record_id]["jurisdiction"],
                 "rights_evidence": rights_reviews[record_id]["evidence"],
                 "public_domain_status": "UNVERIFIED",
