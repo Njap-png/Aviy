@@ -15,7 +15,8 @@ For each eligible candidate record:
 3. A different human privacy reviewer records `clear`; the existing privacy screen must have no flags.
 4. A third, distinct rights reviewer records `APPROVE_SCOPE`, `HOLD`, `REJECT`, or `CONFLICT`.
 5. Rights approval requires M7 source-registry retrieval provenance with source decision `APPROVE_SCOPE`, valid source metadata and record fingerprints, and a record-level rights basis no broader than the source review basis.
-6. The rights reviewer supplies 1–16 HTTPS evidence references and exact byte snapshots. Each snapshot is limited to 5 MiB and the combined set to 20 MiB. The supplied SHA-256 values are checked before snapshots are retained.
+6. The rights reviewer explicitly lists permitted stages (`tokenizer_training`, `supervised_finetuning`, and/or `base_pretraining`). Base pretraining use is rejected unless the record rights basis is `PUBLIC_DOMAIN_CLAIM`; the separate public-domain verification gate still applies.
+7. The rights reviewer supplies 1–16 HTTPS evidence references and exact byte snapshots. Each snapshot is limited to 5 MiB and the combined set to 20 MiB. The supplied SHA-256 values are checked before snapshots are retained.
 
 The record event binds:
 
@@ -24,7 +25,7 @@ The record event binds:
 - source-registry metadata and record fingerprints;
 - source-level review decision and rights basis;
 - content and privacy review event hashes;
-- rights decision, reviewer, jurisdiction, underlying-works scope, rationale, and evidence snapshot hashes.
+- rights decision, reviewer, permitted training stages, jurisdiction, underlying-works scope, rationale, and evidence snapshot hashes.
 
 ## Integrity and revocation
 
