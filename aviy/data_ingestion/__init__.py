@@ -1,5 +1,10 @@
 """Governed local dataset intake for Aviy."""
 
+from aviy.data_ingestion.corpus_preparation import (
+    CorpusPreparationError,
+    build_signed_corpus_manifest,
+    verify_signed_corpus_manifest,
+)
 from aviy.data_ingestion.record_rights import (
     RecordRightsError,
     assess_candidate_dataset_readiness,
@@ -11,14 +16,17 @@ from aviy.data_ingestion.service import intake_bytes, intake_file, read_history
 from aviy.data_ingestion.source_registry import SourceRegistryError, SourceRegistryStore
 
 __all__ = [
+    "CorpusPreparationError",
     "RecordRightsError",
     "SourceRegistryError",
     "SourceRegistryStore",
     "assess_candidate_dataset_readiness",
+    "build_signed_corpus_manifest",
     "inspect_record_rights_reviews",
     "intake_bytes",
     "intake_file",
     "read_candidate_rights_audit",
     "read_history",
     "record_candidate_rights_review",
+    "verify_signed_corpus_manifest",
 ]
