@@ -194,14 +194,16 @@ def _validate_suite_manifest(
 
 
 def _scorer_sha256() -> str:
-    source = inspect.getsource(normalize_for_comparison)
+    normalization_source = inspect.getsource(normalize_for_comparison)
+    scoring_source = inspect.getsource(run_benchmark)
     scorer_contract = (
-        "normalized_exact_match:v1\n"
-        "prediction_normalized_equals_expected_normalized\n"
-        + source
+        "normalized_exact_match:v1\\n"
+        "prediction_normalized_equals_expected_normalized\\n"
+        + normalization_source
+        + "\\n"
+        + scoring_source
     )
     return _sha256_bytes(scorer_contract.encode("utf-8"))
-
 
 def build_benchmark_run_contract(
     artifact_directory: str | Path,
