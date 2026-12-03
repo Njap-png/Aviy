@@ -23,6 +23,10 @@ from aviy.evaluation.benchmarks import (
     run_benchmark,
     write_benchmark_report,
 )
+from aviy.evaluation.trusted_evidence import (
+    verify_evaluation_evidence,
+    verify_training_evidence,
+)
 from aviy.inference.generation import GenerationConfig
 from aviy.inference.runtime import (
     MANIFEST_FILE,
@@ -31,6 +35,7 @@ from aviy.inference.runtime import (
     InferenceEngine,
 )
 from aviy.models.base_model import BaseModelConfig
+from aviy.training.authorization import TrainingApprovalHandle, TrainingApprovalScope
 
 BENCHMARK_CONTRACT_FORMAT = "aviy-capability-benchmark-contract-v1"
 SUITE_MANIFEST_FORMAT = "aviy-benchmark-suite-v1"
@@ -213,6 +218,13 @@ def build_benchmark_run_contract(
     generation: GenerationConfig | None = None,
     seed: int = 42,
     device: str = "cpu",
+    training_evidence_path: str | Path | None = None,
+    evaluation_evidence_path: str | Path | None = None,
+    trust_roots: dict[str, dict[str, str]] | None = None,
+    training_approval: TrainingApprovalHandle | None = None,
+    training_scope: TrainingApprovalScope | None = None,
+    tokenizer_approval: TrainingApprovalHandle | None = None,
+    tokenizer_scope: TrainingApprovalScope | None = None,
 ) -> dict[str, object]:
     """Build a hash-bound contract without loading model weights or generating."""
     suite.validate(require_all_dimensions=False)
@@ -244,6 +256,42 @@ def build_benchmark_run_contract(
     )
     settings = generation or GenerationConfig()
     settings.validate()
+    training_verification: dict[str, Any] = {
+        "status": "blocked",
+        "capability_execution_permitted": False,
+        "blocker": "trusted_training_evidence_not_supplied",
+    }
+    dataset_verification: dict[str, Any] = {
+        "status": "blocked",
+        "capability_execution_permitted": False,
+        "blocker": "trusted_evaluation_evidence_not_supplied",
+    }
+    if all(value is not None for value in (
+        training_evidence_path, evaluation_evidence_path, trust_roots,
+        training_approval, training_scope, tokenizer_approval, tokenizer_scope,
+    )):
+        assert training_evidence_path is not None
+        assert evaluation_evidence_path is not None
+        assert trust_roots is not None
+        assert training_approval is not None
+        assert training_scope is not None
+        assert tokenizer_approval is not None
+        assert tokenizer_scope is not None
+        training_verification = verify_training_evidence(
+            training_evidence_path,
+            trust_roots=trust_roots,
+            artifact=readiness,
+            training_approval=training_approval,
+            training_scope=training_scope,
+            tokenizer_approval=tokenizer_approval,
+            tokenizer_scope=tokenizer_scope,
+        )
+        dataset_verification = verify_evaluation_evidence(
+            evaluation_evidence_path,
+            trust_roots=trust_roots,
+            suite_content_sha256=suite_content_hash,
+            case_ids=[case.case_id for case in suite.cases],
+        )
     artifact_hashes = readiness.get("file_sha256")
     model_config_hash = readiness.get("model_config_sha256")
     if not isinstance(artifact_hashes, dict) or not isinstance(model_config_hash, str):
@@ -251,12 +299,8 @@ def build_benchmark_run_contract(
 
     contract: dict[str, object] = {
         "format": BENCHMARK_CONTRACT_FORMAT,
-        "claim_type": "preflight_only_training_provenance_unverified",
-        "training_provenance": {
-            "status": "unverified_by_inference_runtime",
-            "capability_execution_permitted": False,
-            "blocker": "No trusted verifier currently binds completed training to this artifact.",
-        },
+        "claim_type": "preflight_with_independent_signed_evidence_checks",
+        "training_provenance": training_verification,
         "model": {
             "artifact_manifest_sha256": readiness["artifact_manifest_sha256"],
             "model_sha256": artifact_hashes[MODEL_FILE],
@@ -274,11 +318,7 @@ def build_benchmark_run_contract(
             "provenance_status": "declared_not_independently_validated",
             "rights_evidence_reference": suite_manifest["rights_evidence_reference"],
         },
-        "evaluation_dataset_verification": {
-            "status": "unverified_by_trusted_dataset_verifier",
-            "capability_execution_permitted": False,
-            "blocker": "Suite manifest declarations are not an independent rights or provenance verification.",
-        },
+        "evaluation_dataset_verification": dataset_verification,
         "scorer": {
             "id": SCORER_ID,
             "version": SCORER_VERSION,
@@ -310,6 +350,13 @@ def run_inference_benchmark(
     seed: int = 42,
     device: str = "cpu",
     repeatability_runs: int = 1,
+    training_evidence_path: str | Path | None = None,
+    evaluation_evidence_path: str | Path | None = None,
+    trust_roots: dict[str, dict[str, str]] | None = None,
+    training_approval: TrainingApprovalHandle | None = None,
+    training_scope: TrainingApprovalScope | None = None,
+    tokenizer_approval: TrainingApprovalHandle | None = None,
+    tokenizer_scope: TrainingApprovalScope | None = None,
 ) -> dict[str, object]:
     """Run a focused English suite against a verified exported Aviy model.
 
@@ -324,6 +371,13 @@ def run_inference_benchmark(
         generation=settings,
         seed=seed,
         device=device,
+        training_evidence_path=training_evidence_path,
+        evaluation_evidence_path=evaluation_evidence_path,
+        trust_roots=trust_roots,
+        training_approval=training_approval,
+        training_scope=training_scope,
+        tokenizer_approval=tokenizer_approval,
+        tokenizer_scope=tokenizer_scope,
     )
     training_state = contract.get("training_provenance")
     dataset_state = contract.get("evaluation_dataset_verification")
