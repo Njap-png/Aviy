@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from aviy.corpus_governance.dataset_evaluator import ALLOWED_LICENSES, evaluate_source_metadata
+from aviy.corpus_governance.dataset_evaluator import evaluate_source_metadata
 from aviy.security.authentication import AuthenticationService
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -199,13 +199,23 @@ class SourceRegistryStore:
                 digest = hashes[uri]
                 target = self.evidence_dir / digest[:2] / f"{digest}.evidence"
                 target.parent.mkdir(parents=True, exist_ok=True)
+                if target.is_symlink():
+                    raise SourceRegistryError("Evidence snapshot path cannot be a symlink.")
                 if target.exists():
                     if hashlib.sha256(target.read_bytes()).hexdigest() != digest:
                         raise SourceRegistryError("Stored evidence snapshot failed integrity verification.")
                 else:
-                    temporary = target.with_suffix(".tmp")
-                    temporary.write_bytes(data)
-                    os.replace(temporary, target)
+                    temporary: str | None = None
+                    try:
+                        with tempfile.NamedTemporaryFile(mode="wb", dir=target.parent, prefix=f".{target.name}.", suffix=".tmp", delete=False) as stream:
+                            temporary = stream.name
+                            stream.write(data)
+                            stream.flush()
+                            os.fsync(stream.fileno())
+                        os.replace(temporary, target)
+                    finally:
+                        if temporary and os.path.exists(temporary):
+                            os.unlink(temporary)
                 evidence_refs.append({"uri": uri, "sha256": digest, "bytes": len(data), "snapshot": str(target.relative_to(self.root))})
             review = {
                 "decision": decision,
