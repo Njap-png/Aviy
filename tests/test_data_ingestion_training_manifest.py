@@ -55,6 +55,7 @@ def _patch_live_verification(monkeypatch, tmp_path, *, permitted_uses=None, even
         "event_sha256": "b" * 64,
         "decision": "APPROVE_SCOPE",
         "source_id": source_id,
+        "record_id": "synthetic-record",
         "candidate_content_sha256": content_hash,
         "permitted_uses": permitted_uses or ["supervised_finetuning"],
         "rights_basis": "OPEN_LICENSE_CLAIM",
