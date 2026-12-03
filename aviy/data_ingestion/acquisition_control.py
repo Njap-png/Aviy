@@ -21,8 +21,8 @@ from aviy.data_ingestion.url_service import (
     _download,
     _normalized_hosts,
 )
-from aviy.security.authentication import AuthenticationService
 from aviy.data_ingestion.source_registry import SourceRegistryError, SourceRegistryStore
+from aviy.security.authentication import AuthenticationService
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
