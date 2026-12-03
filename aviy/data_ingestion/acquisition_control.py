@@ -287,7 +287,7 @@ class AcquisitionControlStore:
             if item["status"] == "COMPLETED":
                 if item["actual_sha256"] == actual_sha256 and item["actual_bytes"] == actual_bytes:
                     return run
-                raise AcquisitionError("Completed item cannot be replaced.")
+                raise AcquisitionError("Terminal completed item cannot be replaced.")
             if run["status"] in {"FAILED", "COMPLETED"}:
                 raise AcquisitionError("Terminal run cannot be modified.")
             mismatch = actual_sha256 != item["expected_sha256"] or actual_bytes != item["expected_bytes"]
