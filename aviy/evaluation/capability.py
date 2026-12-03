@@ -95,7 +95,7 @@ def inspect_inference_artifact(directory: str | Path) -> dict[str, object]:
 
     try:
         manifest = _read_json_object(manifest_path, "Inference artifact manifest")
-    except ValueError:
+    except (TypeError, ValueError):
         return {
             "ready": False,
             "artifact_directory": str(root),
@@ -225,6 +225,21 @@ def build_benchmark_run_contract(
         raise PermissionError(f"Inference artifact is not ready: {blockers}")
 
     suite_manifest, suite_hash = _validate_suite_manifest(suite_manifest_path, suite)
+    suite_content = {
+        "name": suite.name,
+        "cases": [
+            {
+                "case_id": case.case_id,
+                "dimension": case.dimension,
+                "prompt": case.prompt,
+                "expected": case.expected,
+            }
+            for case in suite.cases
+        ],
+    }
+    suite_content_hash = _sha256_bytes(
+        _canonical_json(suite_content).encode("utf-8")
+    )
     settings = generation or GenerationConfig()
     settings.validate()
     artifact_hashes = readiness.get("file_sha256")
@@ -250,6 +265,7 @@ def build_benchmark_run_contract(
         "evaluation_dataset": {
             "suite": suite.name,
             "suite_manifest_sha256": suite_hash,
+            "suite_content_sha256": suite_content_hash,
             "case_count": len(suite.cases),
             "language": suite_manifest["language"],
             "rights_review_status": "declared_not_independently_validated",
