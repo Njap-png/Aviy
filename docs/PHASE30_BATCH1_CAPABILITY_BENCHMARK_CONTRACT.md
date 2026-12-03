@@ -10,7 +10,7 @@ Batch 1 introduces a read-only preflight and a provenance-bound contract for fut
 - Preflight does not deserialize weights, execute inference, download data, or start training.
 - `BenchmarkSuite.validate(require_all_dimensions=False)` supports focused suites while preserving the existing all-dimensions default.
 - `run_benchmark(..., require_all_dimensions=False)` reports only dimensions represented by the supplied cases.
-- `build_benchmark_run_contract` binds the model artifact manifest, model weights, tokenizer, model configuration, evaluation-suite manifest, the canonical hash of every case ID/dimension/prompt/expected answer, scorer implementation, generation settings, seed, and runtime environment. The suite-content hash prevents changing benchmark prompts or expected answers while reusing the same case IDs and manifest.
+- `build_benchmark_run_contract` binds the model artifact manifest, model weights, tokenizer, model configuration, evaluation-suite manifest, the canonical hash of every case ID/dimension/prompt/expected answer, complete exact-match normalization and scoring implementation, generation settings, seed, and runtime environment. The suite-content hash prevents changing benchmark prompts or expected answers while reusing the same case IDs and manifest.
 - Evaluation suite manifests must identify an English suite, matching case IDs, and declare provenance and rights-review metadata. These declarations are not treated as independent verification.
 - The only scorer currently supplied is normalized exact match. It is not a general measure of reasoning, factuality, calibration, safety, or instruction-following quality.
 
