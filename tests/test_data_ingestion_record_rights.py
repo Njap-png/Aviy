@@ -58,6 +58,7 @@ def _package(tmp_path: Path, *, with_provenance: bool = True):
             "original_url": METADATA["source_uri"] + "records.jsonl",
             "rights_review_decision": "APPROVE_SCOPE",
             "rights_review_basis": "OPEN_LICENSE_CLAIM",
+            "rights_review_human_only": True,
             "source_registry_metadata_fingerprint": "a" * 64,
             "source_registry_record_fingerprint": "b" * 64,
             "public_domain_status": "UNVERIFIED",
