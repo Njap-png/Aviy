@@ -4,6 +4,7 @@ import json
 import pytest
 
 from aviy.data_ingestion import acquisition_control
+from aviy.data_ingestion.source_registry import SourceRegistryStore
 from aviy.data_ingestion.acquisition_control import (
     AcquisitionControlStore,
     AcquisitionError,
@@ -124,6 +125,32 @@ def _execution_metadata(url):
     }
 
 
+
+def _approved_registry(tmp_path, store, admin, url):
+    auth = store.authentication
+    auth.register("rights-reviewer", "Strong-review-password-456", ["admin"])
+    reviewer = auth.authenticate("rights-reviewer", "Strong-review-password-456")
+    registry = SourceRegistryStore(tmp_path / "source-registry", auth)
+    metadata = _execution_metadata(url)
+    registry.register_source(metadata, admin)
+    evidence = {
+        metadata["license_evidence_uri"]: b"synthetic license evidence snapshot",
+        metadata["terms_uri"]: b"synthetic terms evidence snapshot",
+    }
+    registry.record_rights_review(
+        "source-one",
+        token=reviewer,
+        decision="APPROVE_SCOPE",
+        rights_basis="OPEN_LICENSE_CLAIM",
+        jurisdiction="Kenya",
+        underlying_works_scope="Synthetic test fixture; dataset and underlying content.",
+        rationale="Synthetic evidence fixtures reviewed for registry integration tests only.",
+        evidence=evidence,
+        expected_sha256={uri: hashlib.sha256(data).hexdigest() for uri, data in evidence.items()},
+    )
+    return registry
+
+
 def test_execute_run_verifies_manifest_before_intake(tmp_path, monkeypatch, state):
     from aviy.data_ingestion import service
 
@@ -149,6 +176,7 @@ def test_execute_run_verifies_manifest_before_intake(tmp_path, monkeypatch, stat
     store.save_policy(policy(), admin)
     store.save_manifest(AcquisitionManifest("execute", "1", (item,)), admin)
     run = store.create_run("execute", "1", admin)
+    registry = _approved_registry(tmp_path, store, admin, url)
     monkeypatch.setattr(
         acquisition_control,
         "_download",
@@ -166,7 +194,7 @@ def test_execute_run_verifies_manifest_before_intake(tmp_path, monkeypatch, stat
 
     result = store.execute_run(
         run["run_id"],
-        source_metadata_by_id={"source-one": _execution_metadata(url)},
+        source_registry=registry,
         token=admin,
         storage_root=tmp_path / "ingestion",
     )
@@ -209,6 +237,7 @@ def test_execute_run_hash_mismatch_never_calls_intake(tmp_path, monkeypatch, sta
     store.save_policy(policy(), admin)
     store.save_manifest(AcquisitionManifest("mismatch", "1", (item,)), admin)
     run = store.create_run("mismatch", "1", admin)
+    registry = _approved_registry(tmp_path, store, admin, url)
     monkeypatch.setattr(
         acquisition_control,
         "_download",
@@ -226,7 +255,7 @@ def test_execute_run_hash_mismatch_never_calls_intake(tmp_path, monkeypatch, sta
     with pytest.raises(AcquisitionError, match="mismatched manifest"):
         store.execute_run(
             run["run_id"],
-            source_metadata_by_id={"source-one": _execution_metadata(url)},
+            source_registry=registry,
             token=admin,
             storage_root=tmp_path / "ingestion",
         )
