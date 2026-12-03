@@ -147,11 +147,14 @@ class SourceRegistryStore:
         if not isinstance(fingerprint, str) or fingerprint != _digest(unsigned):
             raise SourceRegistryError("Source registry record fingerprint mismatch.")
         review = document.get("rights_review")
-        if review is not None:
-            if not isinstance(review, dict) or not isinstance(review.get("evidence"), list):
+        history = document.get("rights_review_history")
+        if not isinstance(history, list) or (history and review != history[-1]) or (not history and review is not None):
+            raise SourceRegistryError("Source rights review history is corrupt.")
+        evidence_root = self.evidence_dir.resolve()
+        for historical_review in history:
+            if not isinstance(historical_review, dict) or not isinstance(historical_review.get("evidence"), list):
                 raise SourceRegistryError("Source rights review evidence index is corrupt.")
-            evidence_root = self.evidence_dir.resolve()
-            for reference in review["evidence"]:
+            for reference in historical_review["evidence"]:
                 if not isinstance(reference, dict):
                     raise SourceRegistryError("Source rights review evidence reference is corrupt.")
                 relative = reference.get("snapshot")
