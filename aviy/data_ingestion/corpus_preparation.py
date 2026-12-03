@@ -464,15 +464,18 @@ def verify_signed_corpus_manifest(
     if not isinstance(preparation, dict) or not isinstance(preparation.get("split_ratios"), dict):
         raise CorpusPreparationError("Manifest preparation configuration is invalid.")
     ratios_doc = preparation["split_ratios"]
+    seed_value = preparation.get("seed")
+    if isinstance(seed_value, bool) or not isinstance(seed_value, int):
+        raise CorpusPreparationError("Manifest seed must be a non-negative integer.")
     ratios = _validate_split_config(
-        preparation.get("seed"),
+        seed_value,
         ratios_doc.get("train"),
         ratios_doc.get("validation"),
         ratios_doc.get("test"),
     )
     current = _prepare_payload(
         ingestion_id, candidate_root=candidate_root,
-        seed=preparation["seed"], ratios=ratios,
+        seed=seed_value, ratios=ratios,
     )
     if _canonical(current) != _canonical(body | {"key_id": key_id, "signature_algorithm": "HMAC-SHA256"}):
         raise CorpusPreparationError("Manifest is stale or no longer matches current evidence.")
