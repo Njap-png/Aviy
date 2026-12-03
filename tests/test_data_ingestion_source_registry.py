@@ -200,3 +200,36 @@ def test_retained_evidence_snapshot_tampering_is_detected(registry_state):
     snapshot.write_bytes(b"altered evidence content")
     with pytest.raises(SourceRegistryError, match="snapshot integrity"):
         registry.get_source("sample-source")
+
+
+def test_rights_review_history_preserves_decisions(registry_state):
+    registry, tokens = registry_state
+    registry.register_source(metadata(), tokens["registrant"])
+    approved = review(registry, tokens, decision="APPROVE_SCOPE")
+    held = review(registry, tokens, decision="HOLD")
+    assert len(held["rights_review_history"]) == 2
+    assert held["rights_review_history"][0]["decision"] == "APPROVE_SCOPE"
+    assert held["rights_review_history"][1]["decision"] == "HOLD"
+    assert held["rights_review"] == held["rights_review_history"][-1]
+    with pytest.raises(SourceRegistryError, match="held"):
+        registry.resolve_for_acquisition(
+            "sample-source",
+            source_uri=metadata()["source_uri"],
+            revision=metadata()["revision"],
+        )
+
+
+def test_review_rejects_path_traversal_source_id(registry_state):
+    registry, tokens = registry_state
+    with pytest.raises(SourceRegistryError, match="Invalid source ID"):
+        registry.record_rights_review(
+            "../outside",
+            token=tokens["reviewer"],
+            decision="HOLD",
+            rights_basis="OPEN_LICENSE_CLAIM",
+            jurisdiction="Kenya",
+            underlying_works_scope="Dataset and underlying content.",
+            rationale="Human review rationale with enough detail.",
+            evidence={},
+            expected_sha256={},
+        )
