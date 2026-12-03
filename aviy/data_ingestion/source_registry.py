@@ -87,6 +87,11 @@ class SourceRegistryStore:
         if not isinstance(metadata, dict):
             raise SourceRegistryError("Source metadata must be an object.")
         checked = dict(metadata)
+        try:
+            if len(_canonical(checked)) > 64 * 1024:
+                raise SourceRegistryError("Source metadata exceeds the 64 KiB registry limit.")
+        except (TypeError, ValueError) as exc:
+            raise SourceRegistryError("Source metadata must be finite JSON-compatible data.") from exc
         issues = evaluate_source_metadata(checked)
         if issues:
             raise SourceRegistryError("Source metadata validation failed: " + "; ".join(issues))
@@ -175,8 +180,10 @@ class SourceRegistryStore:
             raise SourceRegistryError("Review rationale must contain 20-8000 characters.")
         if not isinstance(evidence, dict) or not isinstance(expected_sha256, dict):
             raise SourceRegistryError("Evidence snapshots and expected hashes must be mappings.")
-        if not evidence or set(evidence) != set(expected_sha256):
-            raise SourceRegistryError("Every evidence snapshot must have exactly one expected SHA-256.")
+        if not evidence or len(evidence) > 16 or set(evidence) != set(expected_sha256):
+            raise SourceRegistryError("Provide 1-16 evidence snapshots, each with exactly one expected SHA-256.")
+        if sum(len(data) for data in evidence.values() if isinstance(data, bytes)) > 20 * 1024 * 1024:
+            raise SourceRegistryError("Combined evidence snapshots exceed the 20 MiB review limit.")
         if any(not _valid_evidence_uri(uri) for uri in evidence):
             raise SourceRegistryError("Evidence keys must be credential-free HTTPS URLs.")
         if any(not isinstance(data, bytes) or not data or len(data) > _MAX_EVIDENCE_BYTES for data in evidence.values()):
