@@ -4,7 +4,6 @@ import json
 import pytest
 
 from aviy.data_ingestion import acquisition_control
-from aviy.data_ingestion.source_registry import SourceRegistryStore
 from aviy.data_ingestion.acquisition_control import (
     AcquisitionControlStore,
     AcquisitionError,
@@ -13,6 +12,7 @@ from aviy.data_ingestion.acquisition_control import (
     AcquisitionPolicy,
     ManifestEntry,
 )
+from aviy.data_ingestion.source_registry import SourceRegistryStore
 from aviy.security.authentication import AuthenticationService, AuthorizationError
 
 
@@ -265,6 +265,35 @@ def test_execute_run_hash_mismatch_never_calls_intake(tmp_path, monkeypatch, sta
     assert failed["items"][0]["status"] == "FAILED"
     assert not (tmp_path / "ingestion").exists()
 
+
+
+
+def test_execute_run_holds_unreviewed_registry_source_before_download(tmp_path, monkeypatch, state):
+    store, admin, _ = state
+    url = "https://datasets.example.org/one.jsonl"
+    item = entry()
+    store.save_policy(policy(), admin)
+    store.save_manifest(AcquisitionManifest("unreviewed", "1", (item,)), admin)
+    run = store.create_run("unreviewed", "1", admin)
+    registry = SourceRegistryStore(tmp_path / "source-registry", store.authentication)
+    registry.register_source(_execution_metadata(url), admin)
+
+    def download_must_not_run(*args, **kwargs):
+        raise AssertionError("download must not run for an unreviewed source")
+
+    monkeypatch.setattr(acquisition_control, "_download", download_must_not_run)
+    with pytest.raises(AcquisitionError, match="rights review blocked"):
+        store.execute_run(
+            run["run_id"],
+            source_registry=registry,
+            token=admin,
+            storage_root=tmp_path / "ingestion",
+        )
+
+    failed = store.get_run(run["run_id"])
+    assert failed["status"] == "FAILED"
+    assert failed["items"][0]["status"] == "FAILED"
+    assert not (tmp_path / "ingestion").exists()
 
 
 def test_create_run_rejects_tampered_manifest(state):
