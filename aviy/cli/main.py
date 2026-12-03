@@ -8,11 +8,13 @@ import uvicorn
 from aviy.corpus_governance.cli import corpus_app
 from aviy.data_ingestion.cli import ingestion_app
 from aviy.training.lifecycle_cli import lifecycle_app
+from aviy.evaluation.operator_preflight import app as evaluation_app
 
 app = typer.Typer(name="aviy", help="Aviy local intelligence platform.")
 app.add_typer(corpus_app, name="corpus")
 app.add_typer(ingestion_app, name="ingest")
 app.add_typer(lifecycle_app, name="model")
+app.add_typer(evaluation_app, name="evaluation")
 DEFAULT_PROJECT_ROOT = Path.cwd()
 ROOT_OPTION = typer.Option(DEFAULT_PROJECT_ROOT, "--root")
 
