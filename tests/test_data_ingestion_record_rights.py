@@ -41,10 +41,12 @@ LICENSE_URI = "https://example.org/record-rights/record-license"
 WORK_URI = "https://example.org/record-rights/underlying-work"
 
 
-def _package(tmp_path: Path, *, with_provenance: bool = True):
+def _package(
+    tmp_path: Path, *, with_provenance: bool = True, language: str = "en"
+):
     ingestion_root = tmp_path / "ingestion"
     content = json.dumps(
-        {"record_id": "record-1", "text": TEXT, "language": "en"}
+        {"record_id": "record-1", "text": TEXT, "language": language}
     ).encode("utf-8") + b"\n"
     result = intake_bytes(
         "records.jsonl",
@@ -379,3 +381,16 @@ def test_base_pretraining_cannot_be_in_record_scope_without_pd_claim(tmp_path):
             ingestion_id, root,
             permitted_uses=["base_pretraining", "tokenizer_training"],
         )
+
+
+def test_non_english_candidate_cannot_pass_english_only_readiness(tmp_path):
+    ingestion_id, _ = _package(tmp_path, language="sw")
+    root = tmp_path / "candidates"
+    _content_and_privacy_reviews(ingestion_id, root)
+    _record_rights(ingestion_id, root)
+    result = assess_candidate_dataset_readiness(
+        ingestion_id, stage="tokenizer_training", candidate_root=root
+    )
+    assert result["all_record_pre_authorization_gates_passed"] is False
+    assert result["records"][0]["checks"]["english_only_dataset_scope"] is False
+    assert result["tokenizer_training_authorized"] is False
