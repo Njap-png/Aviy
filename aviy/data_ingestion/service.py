@@ -476,7 +476,10 @@ def intake_bytes(
 ) -> dict[str, Any]:
     filename = _validate_filename(filename)
 
-    if retrieval_provenance is not None and not isinstance(retrieval_provenance, dict):
+    if (
+        retrieval_provenance is not None
+        and not isinstance(retrieval_provenance, dict)
+    ):
         raise ValueError("Retrieval provenance must be a JSON object.")
 
     if not isinstance(content, bytes) or not content:
@@ -528,15 +531,24 @@ def intake_bytes(
                 duplicate["duplicate_submission"] = True
                 duplicate["reused_existing_ingestion"] = True
                 if retrieval_provenance is not None:
-                    existing_run = storage / "runs" / str(previous["ingestion_id"])
+                    try:
+                        existing_id = str(uuid.UUID(str(previous["ingestion_id"])))
+                    except (KeyError, ValueError, TypeError) as exc:
+                        raise ValueError(
+                            "Existing ingestion history contains an invalid ID."
+                        ) from exc
+                    existing_run = storage / "runs" / existing_id
                     provenance_path = existing_run / "url_retrieval_provenance.json"
                     if provenance_path.exists():
                         existing_provenance = json.loads(
                             provenance_path.read_text(encoding="utf-8")
                         )
                         if (
-                            existing_provenance.get("sha256")
+                            not isinstance(existing_provenance, dict)
+                            or existing_provenance.get("sha256")
                             != retrieval_provenance.get("sha256")
+                            or existing_provenance.get("original_url")
+                            != retrieval_provenance.get("original_url")
                         ):
                             raise ValueError(
                                 "Existing ingestion has conflicting "
