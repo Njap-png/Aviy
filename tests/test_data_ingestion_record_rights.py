@@ -394,3 +394,19 @@ def test_non_english_candidate_cannot_pass_english_only_readiness(tmp_path):
     assert result["all_record_pre_authorization_gates_passed"] is False
     assert result["records"][0]["checks"]["english_only_dataset_scope"] is False
     assert result["tokenizer_training_authorized"] is False
+
+
+def test_candidate_report_change_invalidates_record_rights_decision(tmp_path):
+    ingestion_id, package = _package(tmp_path)
+    root = tmp_path / "candidates"
+    _content_and_privacy_reviews(ingestion_id, root)
+    _record_rights(ingestion_id, root)
+    report_path = package / "candidate_preparation_report.json"
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    report["operator_note"] = "Changed after rights review."
+    report_path.write_text(json.dumps(report), encoding="utf-8")
+    status = inspect_record_rights_reviews(
+        ingestion_id, candidate_root=root
+    )["record-1"]
+    assert status["review_status"] == "STALE_OR_BLOCKED"
+    assert status["decision"] == "PENDING"
