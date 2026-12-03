@@ -234,7 +234,12 @@ def build_benchmark_run_contract(
 
     contract: dict[str, object] = {
         "format": BENCHMARK_CONTRACT_FORMAT,
-        "claim_type": "observed_model_output_not_general_capability_proof",
+        "claim_type": "preflight_only_training_provenance_unverified",
+        "training_provenance": {
+            "status": "unverified_by_inference_runtime",
+            "capability_execution_permitted": False,
+            "blocker": "No trusted verifier currently binds completed training to this artifact.",
+        },
         "model": {
             "artifact_manifest_sha256": readiness["artifact_manifest_sha256"],
             "model_sha256": artifact_hashes[MODEL_FILE],
@@ -296,6 +301,14 @@ def run_inference_benchmark(
         seed=seed,
         device=device,
     )
+    training_state = contract.get("training_provenance")
+    if not isinstance(training_state, dict) or training_state.get(
+        "capability_execution_permitted"
+    ) is not True:
+        raise PermissionError(
+            "Capability scoring is blocked: completed training provenance "
+            "is not verified by a trusted runtime verifier."
+        )
     engine = InferenceEngine.from_artifact(artifact_directory, device=device)
     result = run_benchmark(
         suite,
