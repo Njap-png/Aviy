@@ -1,3 +1,5 @@
+"""Governed local dataset intake for Aviy."""
+
 from aviy.data_ingestion.record_rights import (
     RecordRightsError,
     assess_candidate_dataset_readiness,
