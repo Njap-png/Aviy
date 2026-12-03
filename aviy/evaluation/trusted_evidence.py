@@ -10,6 +10,7 @@ import base64
 import binascii
 import hashlib
 import json
+import os
 import stat
 from collections.abc import Mapping
 from dataclasses import asdict
@@ -45,8 +46,10 @@ def _read_evidence(path: str | Path) -> tuple[dict[str, Any], str]:
     try:
         if evidence_path.is_symlink():
             raise PermissionError("evidence_path_symlink_rejected")
-        with evidence_path.open("rb") as stream:
-            if not stat.S_ISREG(evidence_path.stat().st_mode):
+        flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+        descriptor = os.open(evidence_path, flags)
+        with os.fdopen(descriptor, "rb") as stream:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
                 raise PermissionError("evidence_path_not_regular_file")
             raw = stream.read(MAX_EVIDENCE_BYTES + 1)
         if len(raw) > MAX_EVIDENCE_BYTES:
