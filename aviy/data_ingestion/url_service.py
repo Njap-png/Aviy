@@ -90,7 +90,17 @@ def _resolve_url(
             )
         except OSError as exc:
             raise ValueError(f"Could not resolve dataset host: {exc}") from exc
-        addresses = sorted({item[4][0].split("%", 1)[0] for item in answers})
+        resolved_addresses: set[str] = set()
+        for answer in answers:
+            sockaddr = answer[4]
+            if (
+                not isinstance(sockaddr, tuple)
+                or not sockaddr
+                or not isinstance(sockaddr[0], str)
+            ):
+                raise ValueError("DNS resolver returned an invalid address.")
+            resolved_addresses.add(sockaddr[0].split("%", 1)[0])
+        addresses = sorted(resolved_addresses)
 
     if not addresses:
         raise ValueError("Dataset hostname did not resolve to an address.")
@@ -128,7 +138,7 @@ class _PinnedHTTPConnection(http.client.HTTPConnection):
         self.sock = socket.create_connection(
             (self._pinned_ip, self.port),
             self.timeout,
-            self.source_address,
+            None,
         )
 
 
@@ -145,16 +155,17 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
     ) -> None:
         super().__init__(host, port=port, timeout=timeout, context=context)
         self._pinned_ip = pinned_ip
+        self._ssl_context = context
         self._tls_server_name = host.strip("[]")
 
     def connect(self) -> None:
         raw_socket = socket.create_connection(
             (self._pinned_ip, self.port),
             self.timeout,
-            self.source_address,
+            None,
         )
         try:
-            self.sock = self._context.wrap_socket(
+            self.sock = self._ssl_context.wrap_socket(
                 raw_socket,
                 server_hostname=self._tls_server_name,
             )
