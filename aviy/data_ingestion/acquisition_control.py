@@ -7,6 +7,7 @@ import os
 import re
 import tempfile
 import threading
+import uuid
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -305,7 +306,7 @@ class AcquisitionControlStore:
             raise AcquisitionError("Invalid retrieved content evidence.")
         if ingestion_id is not None:
             try:
-                if str(__import__("uuid").UUID(ingestion_id)) != ingestion_id:
+                if str(uuid.UUID(ingestion_id)) != ingestion_id:
                     raise ValueError
             except (ValueError, TypeError, AttributeError) as exc:
                 raise AcquisitionError("Invalid ingestion ID.") from exc
