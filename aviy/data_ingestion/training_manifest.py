@@ -111,6 +111,7 @@ def verify_training_manifest(
             or event.get("event_sha256") != event_hash
             or event.get("decision") != "APPROVE_SCOPE"
             or event.get("source_id") != source_id
+            or event.get("record_id") != record.get("record_id")
             or event.get("candidate_content_sha256") != record.get("content_sha256")
             or stage not in event.get("permitted_uses", [])
         ):
@@ -144,11 +145,20 @@ def verify_training_manifest(
             "record_fingerprint": source["record_fingerprint"],
         })
     ).hexdigest()
-    rights_audit_digest = hashlib.sha256(_canonical(bound_events)).hexdigest()
+    rights_audit_state = [
+        {"event_id": event.get("event_id"), "event_sha256": event.get("event_sha256")}
+        for event in rights_events
+    ]
+    rights_audit_digest = hashlib.sha256(_canonical(rights_audit_state)).hexdigest()
+    rights_audit_head = (
+        rights_audit_state[-1]["event_sha256"] if rights_audit_state else ""
+    )
     authority_fingerprint = hashlib.sha256(_canonical({
         "manifest_sha256": manifest_digest,
         "source_registry_fingerprint": source_registry_digest,
         "rights_audit_fingerprint": rights_audit_digest,
+        "rights_audit_head": rights_audit_head,
+        "rights_audit_event_count": len(rights_audit_state),
         "stage": stage,
     })).hexdigest()
     return {
@@ -157,6 +167,8 @@ def verify_training_manifest(
         "manifest_sha256": manifest_digest,
         "source_registry_fingerprint": source_registry_digest,
         "rights_audit_fingerprint": rights_audit_digest,
+        "rights_audit_head": rights_audit_head,
+        "rights_audit_event_count": len(rights_audit_state),
         "authority_fingerprint": authority_fingerprint,
         "record_count": len(records),
         "training_authorized": False,
