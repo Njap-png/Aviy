@@ -330,3 +330,58 @@ def test_roadmap_rejects_cycles_unknown_dependencies_and_tampering(
     tampered["approval_status"] = "approved"
     with pytest.raises(ValueError, match="content or fingerprint"):
         roadmap.validate_roadmap_proposal(tampered, register, programs)
+
+
+
+def test_batch7_reverification_binds_optional_batch8_manifest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    expected_training = {"status": "verified", "evidence_sha256": "c" * 64}
+    expected_evaluation = {
+        "status": "verified",
+        "evidence_sha256": "d" * 64,
+        "suite_manifest_sha256": "e" * 64,
+    }
+    calls: list[dict[str, object]] = []
+    monkeypatch.setattr(roadmap, "load_operator_trust_roots", lambda *args, **kwargs: {})
+    monkeypatch.setattr(
+        roadmap, "verify_training_evidence",
+        lambda *args, **kwargs: expected_training,
+    )
+
+    def verify_evaluation(*args, **kwargs):
+        calls.append(kwargs)
+        return expected_evaluation
+
+    monkeypatch.setattr(roadmap, "verify_evaluation_evidence", verify_evaluation)
+    report: dict[str, object] = {
+        "contract": {
+            "model": {
+                "artifact_manifest_sha256": "a" * 64,
+                "model_config_sha256": "b" * 64,
+                "model_sha256": "c" * 64,
+                "tokenizer_sha256": "d" * 64,
+            },
+            "training_provenance": expected_training,
+            "evaluation_dataset_verification": expected_evaluation,
+            "evaluation_dataset": {
+                "suite_content_sha256": "1" * 64,
+                "measurement_suite_manifest_sha256": "e" * 64,
+            },
+        },
+        "results": {"outputs": [{"case_id": "case-1"}]},
+    }
+    context: dict[str, object] = {
+        "trust_roots_path": "C:/synthetic/trust-roots.json",
+        "repository_root": "C:/synthetic/repository",
+        "training_evidence_path": "C:/synthetic/training.json",
+        "evaluation_evidence_path": "C:/synthetic/evaluation.json",
+        "training_approval": object(),
+        "training_scope": object(),
+        "tokenizer_approval": object(),
+        "tokenizer_scope": object(),
+    }
+
+    roadmap._execution_verified(report, context)
+
+    assert calls[0]["suite_manifest_sha256"] == "e" * 64
