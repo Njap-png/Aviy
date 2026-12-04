@@ -7,7 +7,6 @@ randomization tests. It does not turn synthetic fixtures into capability evidenc
 from __future__ import annotations
 
 import hashlib
-import inspect
 import itertools
 import json
 import math
