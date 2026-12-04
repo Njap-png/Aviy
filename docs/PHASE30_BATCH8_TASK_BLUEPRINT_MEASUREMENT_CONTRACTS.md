@@ -1,11 +1,11 @@
 # Phase 30 Batch 8 — evaluation task blueprint and measurement-contract implementation guide
 
-**Status:** design specification; not an admitted evaluation suite, rights approval, or execution authorization  
-**Parent:** Phase 30 capability research protocol v1; evaluation-resource research increments 1 and 2  
-**Prerequisite implementation:** Phase 30 Batches 1–7  
-**Language scope:** English only  
-**Current capability status:** unmeasured  
-**Dataset disposition:** all third-party candidate resources remain HOLD  
+**Status:** design specification; not an admitted evaluation suite, rights approval, or execution authorization
+**Parent:** Phase 30 capability research protocol v1; evaluation-resource research increments 1 and 2
+**Prerequisite implementation:** Phase 30 Batches 1–7
+**Language scope:** English only
+**Current capability status:** unmeasured
+**Dataset disposition:** all third-party candidate resources remain HOLD
 **Protected path:** `data/instruction/dolly_15k/source_records.jsonl` must not be accessed
 
 > Repository sequencing note: Phase 30 already has a historical Batch 3 (operator trust roots and safe preflight), plus Batches 4–7. This next increment is therefore named **Batch 8** to avoid reusing an existing batch identifier. It delivers the complete design and implementation instructions for a future private task blueprint and measurement-contract layer.
