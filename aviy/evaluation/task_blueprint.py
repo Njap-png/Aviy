@@ -65,8 +65,29 @@ _FAILURE_OUTCOMES = frozenset(
 )
 
 
+def _validate_json_value(value: object, field: str = "value") -> None:
+    if value is None or isinstance(value, (str, bool, int)):
+        return
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise ValueError(f"{field} must not contain non-finite numbers")
+        return
+    if isinstance(value, list):
+        for index, item in enumerate(value):
+            _validate_json_value(item, f"{field}[{index}]")
+        return
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise ValueError(f"{field} object keys must be strings")
+            _validate_json_value(item, f"{field}.{key}")
+        return
+    raise ValueError(f"{field} contains a value that is not valid JSON")
+
+
 def canonical_json(value: object) -> str:
     """Serialize JSON-compatible values using the Phase 30 canonical form."""
+    _validate_json_value(value)
     try:
         return json.dumps(
             value,
@@ -216,7 +237,7 @@ def _validate_nested_contracts(blueprint: dict[str, Any]) -> None:
         frozenset({"missing", "malformed", "refused", "timed_out", "unparseable"}),
     )
     for outcome, policy in failure.items():
-        if policy not in _FAILURE_OUTCOMES:
+        if not isinstance(policy, str) or policy not in _FAILURE_OUTCOMES:
             raise ValueError(f"failure_policy.{outcome} has an unsupported policy")
 
     contamination = _require_object(
@@ -261,6 +282,7 @@ def validate_task_blueprint(blueprint: dict[str, Any]) -> None:
         raise ValueError("Unsupported task blueprint format")
     if (
         isinstance(blueprint["version"], bool)
+        or not isinstance(blueprint["version"], int)
         or blueprint["version"] != TASK_BLUEPRINT_VERSION
     ):
         raise ValueError("Unsupported task blueprint version")
@@ -268,10 +290,15 @@ def validate_task_blueprint(blueprint: dict[str, Any]) -> None:
     revision = blueprint["revision"]
     if isinstance(revision, bool) or not isinstance(revision, int) or revision < 1:
         raise ValueError("revision must be a positive integer")
-    if blueprint["status"] not in TASK_BLUEPRINT_STATUSES:
+    status = blueprint["status"]
+    if not isinstance(status, str) or status not in TASK_BLUEPRINT_STATUSES:
         raise ValueError("Unsupported task blueprint status")
     dimension = blueprint["dimension"]
-    if dimension not in EVALUATION_DIMENSIONS or dimension in _DISABLED_DIMENSIONS:
+    if (
+        not isinstance(dimension, str)
+        or dimension not in EVALUATION_DIMENSIONS
+        or dimension in _DISABLED_DIMENSIONS
+    ):
         raise ValueError(f"Unsupported or disabled evaluation dimension: {dimension}")
     for field in ("construct", "task_family", "unit_of_analysis"):
         _require_text(blueprint[field], field)
