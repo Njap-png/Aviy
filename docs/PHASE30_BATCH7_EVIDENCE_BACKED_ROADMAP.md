@@ -16,10 +16,23 @@ The public library entry points are in `aviy.research.roadmap`:
 
 A capability report is accepted only after the existing
 `validate_capability_report` contract succeeds. That validator checks the report,
-contract, benchmark result, scorer implementation, and content fingerprints. Batch 7
-additionally requires both training provenance and evaluation-dataset verification
-to set `capability_execution_permitted=true`. Preflight-only, blocked, malformed,
-or synthetic reports cannot support capability findings.
+contract, benchmark result, scorer implementation, and content fingerprints. A
+report's embedded provenance summary is not treated as proof by itself: every report
+must have an `evidence_contexts` entry keyed by its exact `report_sha256`. Batch 7
+uses the existing operator trust-root loader, signed training-evidence verifier,
+signed evaluation-evidence verifier, and live M7 approval handles/scopes to reverify
+the original evidence files. The independently verified results must exactly match
+the summaries bound into the capability report. Missing context, stale approvals,
+wrong artifacts, mismatched suite cases, or invalid signatures fail closed.
+Preflight-only, blocked, malformed, or synthetic reports cannot support capability
+findings.
+
+Each evidence context supplies the absolute trust-roots path outside the repository,
+repository root, training and evaluation evidence paths, and the training/tokenizer
+approval handles and scopes required by the existing M7 authorization APIs. Use a
+separate context for each report fingerprint, especially when comparing different
+model artifacts. This is an operator-side verification input, not a new approval
+mechanism.
 
 Each capability assessment must supply an explicit per-dimension minimum score rate.
 The threshold is an operator-declared assessment criterion, not a universal truth and
@@ -55,8 +68,10 @@ requires external review. The generated artifact is always marked
 `approval_status=unapproved` and `adoption_status=not_adopted`.
 
 SHA-256 fingerprints detect content changes relative to the supplied artifacts. They
-are integrity checks, not digital signatures, identity proofs, legal approvals, or
-independent evidence of truth.
+are integrity checks, not digital signatures or identity proofs. Signature and live
+approval verification is performed separately through the existing trusted-evidence
+and authorization services before a report is admitted. This batch creates no legal,
+privacy, training, evaluation, or production approval.
 
 ## Safe use
 
