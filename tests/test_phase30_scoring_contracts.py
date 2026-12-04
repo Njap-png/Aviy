@@ -81,7 +81,9 @@ def test_benchmark_result_is_reproducible_and_excludes_timing() -> None:
     validate_benchmark_result(first)
     assert first["reproducibility_fingerprint"] == second["reproducibility_fingerprint"]
     assert "reliability" not in first
-    assert first["scorer"]["id"] == "normalized_exact_match"
+    scorer = first["scorer"]
+    assert isinstance(scorer, dict)
+    assert scorer["id"] == "normalized_exact_match"
 
 
 def test_result_validator_rejects_tampering_duplicate_ids_and_nonfinite_values() -> None:
@@ -116,7 +118,9 @@ def test_regression_requires_compatible_contracts_and_reports_dimensions() -> No
         require_all_dimensions=False, repeatability_runs=1,
     )
     result = compare_regression(baseline, candidate)
-    assert result["dimension_score_rate_changes"]["knowledge_accuracy"] == -1.0
+    changes = result["dimension_score_rate_changes"]
+    assert isinstance(changes, dict)
+    assert changes["knowledge_accuracy"] == -1.0
     assert result["significance_claimed"] is False
 
     incompatible = run_benchmark(
