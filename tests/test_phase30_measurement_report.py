@@ -204,6 +204,16 @@ def _report_fields(
             "error_category": "preflight_blocked" if outcome == "missing" else None,
         }],
         "outcome_counts": counts,
+        "coverage": {
+            "by_dimension": [{
+                "dimension": "mathematics", "manifest_cases": 1,
+                "scored_cases": counts["scored"],
+            }],
+            "by_stratum": [{
+                "stratum": "single_step", "manifest_cases": 1,
+                "scored_cases": counts["scored"],
+            }],
+        },
         "denominator": {
             "definition": "all_manifest_cases",
             "manifest_cases": 1,
