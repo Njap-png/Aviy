@@ -26,7 +26,7 @@ MANIFEST_STATUSES = frozenset(
 _EXTERNAL_REVIEW_STATES = frozenset({"not_started", "pending", "HOLD"})
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
-_UTC = re.compile(r"^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?Z$")
+_UTC = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$")
 _REQUIRED_FIELDS = frozenset(
     {
         "format", "version", "suite_id", "revision", "status", "language",
