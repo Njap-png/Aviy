@@ -280,11 +280,21 @@ def validate_evaluation_bundle(bundle: dict[str, Any]) -> None:
     blueprint_map, rubric_map = _validate_rubric_bindings(
         manifest, blueprints, rubrics, bindings, protocols
     )
-    manifest_task_keys = {
-        (item["task_id"], item["revision"]) for item in manifest["tasks"]
+    manifest_task_entries = {
+        (item["task_id"], item["revision"]): item for item in manifest["tasks"]
     }
-    if manifest_task_keys != set(blueprint_map):
+    if set(manifest_task_entries) != set(blueprint_map):
         raise ValueError("Suite manifest and supplied task blueprint collections must match exactly")
+    for case in manifest["cases"]:
+        task_key = (case["task_id"], case["task_revision"])
+        blueprint = blueprint_map[task_key]
+        task_entry = manifest_task_entries[task_key]
+        if (
+            case["dimension"] != blueprint["dimension"]
+            or case["dimension"] != task_entry["dimension"]
+            or case["stratum"] != task_entry["stratum"]
+        ):
+            raise ValueError("Manifest case dimension/stratum does not match its exact task revision")
     protocol_map = {
         (item["protocol_id"], item["revision"]): item for item in protocols
     }
