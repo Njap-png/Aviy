@@ -7,7 +7,6 @@ preflight never generates text, loads weights, or starts training.
 from __future__ import annotations
 
 import hashlib
-import inspect
 import json
 import platform
 import sys
@@ -199,18 +198,6 @@ def _validate_suite_manifest(
         raise PermissionError("Evaluation dataset rights evidence is incomplete")
     return manifest, _sha256_file(manifest_path)
 
-
-def _scorer_sha256() -> str:
-    normalization_source = inspect.getsource(normalize_for_comparison)
-    scoring_source = inspect.getsource(run_benchmark)
-    scorer_contract = (
-        "normalized_exact_match:v1\\n"
-        "prediction_normalized_equals_expected_normalized\\n"
-        + normalization_source
-        + "\\n"
-        + scoring_source
-    )
-    return _sha256_bytes(scorer_contract.encode("utf-8"))
 
 def build_benchmark_run_contract(
     artifact_directory: str | Path,
@@ -404,6 +391,11 @@ def run_inference_benchmark(
         seed=seed,
         repeatability_runs=repeatability_runs,
         require_all_dimensions=False,
+        comparison_context={
+            "model": contract["model"],
+            "generation": contract["generation"],
+            "runtime": contract["runtime"],
+        },
     )
     validate_benchmark_result(result)
     report: dict[str, object] = {
