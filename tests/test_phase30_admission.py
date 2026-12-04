@@ -157,7 +157,11 @@ def _inputs(*, synthetic: bool = True, outcome: str = "scored"):
         "version": 1,
         "run_id": "admission-run",
         "created_at": "2026-12-04T00:00:00Z",
-        "run_status": "completed" if outcome == "scored" else "blocked" if outcome == "missing" else "incomplete",
+        "run_status": (
+            "completed" if outcome == "scored"
+            else "blocked" if outcome == "missing"
+            else "incomplete"
+        ),
         "synthetic": synthetic,
         "suite_manifest_sha256": manifest["manifest_sha256"],
         "suite_id": manifest["suite_id"],
@@ -217,7 +221,7 @@ def _inputs(*, synthetic: bool = True, outcome: str = "scored"):
             "manifest_cases": 1,
             "scored_cases": counts["scored"],
             "missing_data_policy": (
-                "All manifest cases retained; only scored outcomes enter deterministic metric denominators."
+                "All manifest cases retained; only scored outcomes enter metric denominators."
             ),
         },
         "metrics": metrics,
