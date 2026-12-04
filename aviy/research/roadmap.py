@@ -303,6 +303,14 @@ def build_capability_gap_register(
             "reason": reason_text,
         })
 
+    for blocker in blockers:
+        findings.append({
+            "id": f"blocker-{hashlib.sha256(blocker.encode()).hexdigest()[:16]}",
+            "dimension": "infrastructure",
+            "status": "insufficient_evidence",
+            "reason": blocker,
+        })
+
     if not reports_by_fingerprint:
         findings.append({
             "id": "insufficient-evidence",
@@ -487,7 +495,14 @@ def build_research_program_set(
         str(item["id"]): item for item in finding_items
         if isinstance(item, dict)
     }
+    required_findings = {
+        str(item["id"])
+        for item in findings.values()
+        if item.get("status") == "observed_gap"
+        or item.get("dimension") == "infrastructure"
+    }
     normalized: list[dict[str, object]] = []
+    covered_findings: set[str] = set()
     identifiers: set[str] = set()
     required = {
         "program_id", "finding_ids", "objective", "hypothesis", "prerequisites",
@@ -505,6 +520,7 @@ def build_research_program_set(
         finding_ids = _string_list(proposal["finding_ids"], "finding_ids")
         if any(item not in findings for item in finding_ids):
             raise ValueError("Research proposal references an unknown finding")
+        covered_findings.update(finding_ids)
         effort = proposal["effort"]
         if effort not in _EFFORT:
             raise ValueError("Research effort category is unsupported")
@@ -522,6 +538,11 @@ def build_research_program_set(
             "stop_conditions": _string_list(proposal["stop_conditions"], "stop_conditions"),
             "measured_outcome": None,
         })
+    missing_findings = required_findings - covered_findings
+    if missing_findings:
+        raise ValueError(
+            "Research proposals must address every observed gap and infrastructure blocker"
+        )
     payload: dict[str, object] = {
         "format": RESEARCH_PROGRAM_FORMAT,
         "version": 1,
