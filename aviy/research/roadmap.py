@@ -665,9 +665,13 @@ def validate_roadmap_proposal(
         dependencies[_text(item["program_id"], "program_id")] = _string_list(
             item["depends_on"], "depends_on", allow_empty=True
         )
+    deferred_value = roadmap.get("deferred_items")
+    if not isinstance(deferred_value, list):
+        raise ValueError("Roadmap deferred items are invalid")
+    deferred = _string_list(deferred_value, "deferred_items", allow_empty=True)
     expected = build_roadmap_proposal(
         gap_register, program_set, dependencies=dependencies,
-        deferred_items=roadmap.get("deferred_items"),
+        deferred_items=deferred,
     )
     if roadmap != expected:
         raise ValueError("Roadmap proposal content or fingerprint mismatch")
