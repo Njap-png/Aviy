@@ -72,11 +72,11 @@ def test_benchmark_result_is_reproducible_and_excludes_timing() -> None:
     suite = _suite()
     first = run_benchmark(
         suite, lambda prompt: "4" if prompt.endswith("A") else "5",
-        require_all_dimensions=False, repeatability_runs=1,
+        require_all_dimensions=False, repeatability_runs=2,
     )
     second = run_benchmark(
         suite, lambda prompt: "4" if prompt.endswith("A") else "5",
-        require_all_dimensions=False, repeatability_runs=1,
+        require_all_dimensions=False, repeatability_runs=2,
     )
     validate_benchmark_result(first)
     assert first["reproducibility_fingerprint"] == second["reproducibility_fingerprint"]
@@ -89,7 +89,7 @@ def test_benchmark_result_is_reproducible_and_excludes_timing() -> None:
 def test_result_validator_rejects_tampering_duplicate_ids_and_nonfinite_values() -> None:
     report = run_benchmark(
         _suite(), lambda prompt: "4",
-        require_all_dimensions=False, repeatability_runs=1,
+        require_all_dimensions=False, repeatability_runs=2,
     )
     tampered = copy.deepcopy(report)
     tampered["outputs"][0]["prediction"] = "changed"
@@ -111,11 +111,11 @@ def test_regression_requires_compatible_contracts_and_reports_dimensions() -> No
     suite = _suite()
     baseline = run_benchmark(
         suite, lambda prompt: "4" if prompt.endswith("A") else "5",
-        require_all_dimensions=False, repeatability_runs=1,
+        require_all_dimensions=False, repeatability_runs=2,
     )
     candidate = run_benchmark(
         suite, lambda prompt: "4" if prompt.endswith("A") else "wrong",
-        require_all_dimensions=False, repeatability_runs=1,
+        require_all_dimensions=False, repeatability_runs=2,
     )
     result = compare_regression(baseline, candidate)
     changes = result["dimension_score_rate_changes"]
@@ -126,7 +126,7 @@ def test_regression_requires_compatible_contracts_and_reports_dimensions() -> No
     incompatible = run_benchmark(
         BenchmarkSuite("different-suite", suite.cases),
         lambda prompt: "4",
-        require_all_dimensions=False, repeatability_runs=1,
+        require_all_dimensions=False, repeatability_runs=2,
     )
     with pytest.raises(ValueError, match="incompatible"):
         compare_regression(baseline, incompatible)
@@ -136,12 +136,12 @@ def test_regression_rejects_changed_runtime_context() -> None:
     suite = _suite()
     baseline = run_benchmark(
         suite, lambda prompt: "4",
-        require_all_dimensions=False, repeatability_runs=1,
+        require_all_dimensions=False, repeatability_runs=2,
         comparison_context={"model": "model-a"},
     )
     candidate = run_benchmark(
         suite, lambda prompt: "4",
-        require_all_dimensions=False, repeatability_runs=1,
+        require_all_dimensions=False, repeatability_runs=2,
         comparison_context={"model": "model-b"},
     )
     with pytest.raises(ValueError, match="incompatible"):
