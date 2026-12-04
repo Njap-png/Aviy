@@ -347,7 +347,7 @@ def run_inference_benchmark(
     generation: GenerationConfig | None = None,
     seed: int = 42,
     device: str = "cpu",
-    repeatability_runs: int = 1,
+    repeatability_runs: int = 2,
     scorer_id: str = SCORER_ID,
     scorer_version: str = SCORER_VERSION,
     scorer_unit: str | None = None,
