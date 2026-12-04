@@ -9,6 +9,7 @@ from aviy.evaluation.capability import (
     build_benchmark_run_contract,
     inspect_inference_artifact,
     run_inference_benchmark,
+    validate_capability_report,
 )
 from aviy.inference.runtime import save_inference_artifact
 from aviy.models.base_model import AviyBaseLM, BaseModelConfig
@@ -230,3 +231,39 @@ def test_preflight_fails_closed_for_non_object_manifest(tmp_path):
 
     assert report["ready"] is False
     assert report["blockers"] == ["artifact_manifest_invalid"]
+
+
+
+def test_capability_report_binds_contract_scorer_and_results(tmp_path):
+    import hashlib
+
+    artifact = make_artifact(tmp_path)
+    suite = make_suite()
+    manifest = write_suite_manifest(tmp_path, suite)
+    contract = build_benchmark_run_contract(artifact, suite, manifest)
+    results = run_benchmark(
+        suite,
+        lambda prompt: "Hello." if "greeting" in prompt else "4",
+        require_all_dimensions=False,
+        repeatability_runs=1,
+    )
+    scorer = contract["scorer"]
+    assert isinstance(scorer, dict)
+    report = {
+        "format": "aviy-capability-benchmark-report-v2",
+        "synthetic": False,
+        "claim_type": "observed_model_output_not_general_capability_proof",
+        "contract": contract,
+        "contract_sha256": contract["contract_sha256"],
+        "scoring_limitations": scorer["limitations"],
+        "results": results,
+    }
+    canonical = json.dumps(report, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+    report["report_sha256"] = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+    validate_capability_report(report)
+
+    tampered = dict(report)
+    tampered["synthetic"] = True
+    with pytest.raises(ValueError, match="claim metadata"):
+        validate_capability_report(tampered)
