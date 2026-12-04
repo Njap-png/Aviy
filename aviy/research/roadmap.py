@@ -369,7 +369,9 @@ def validate_capability_gap_register(register: dict[str, object]) -> None:
     )
     if any(not _SHA256.fullmatch(value) for value in report_fingerprints):
         raise ValueError("Capability report fingerprint list is invalid")
-    _string_list(register["infrastructure_blockers"], "infrastructure_blockers", allow_empty=True)
+    blocker_values = _string_list(
+        register["infrastructure_blockers"], "infrastructure_blockers", allow_empty=True
+    )
     _string_list(register["limitations"], "limitations")
     threshold_policy = _object(register["threshold_policy"], "threshold policy")
     if set(threshold_policy) != {"minimum_score_rates", "meaning"}:
@@ -444,6 +446,20 @@ def validate_capability_gap_register(register: dict[str, object]) -> None:
                 raise ValueError("Non-measured finding schema is invalid")
             _text(finding["dimension"], "finding dimension")
             _text(finding["reason"], "finding reason")
+
+    finding_by_id = {
+        str(item["id"]): item for item in findings if isinstance(item, dict)
+    }
+    for blocker in blocker_values:
+        blocker_id = f"blocker-{hashlib.sha256(blocker.encode()).hexdigest()[:16]}"
+        blocker_finding = finding_by_id.get(blocker_id)
+        if (
+            blocker_finding is None
+            or blocker_finding.get("dimension") != "infrastructure"
+            or blocker_finding.get("status") != "insufficient_evidence"
+            or blocker_finding.get("reason") != blocker
+        ):
+            raise ValueError("Infrastructure blocker finding does not match its source")
 
     statistical_comparisons = register["statistical_comparisons"]
     if not isinstance(statistical_comparisons, list):
