@@ -30,7 +30,8 @@ def _inside(path: Path, root: Path) -> bool:
 
 
 def _read_external_json(
-    path: str | Path, *, repository_root: Path, description: str
+    path: str | Path, *, repository_root: Path, description: str,
+    max_bytes: int = MAX_OPERATOR_DOCUMENT_BYTES,
 ) -> dict[str, Any]:
     source = Path(path).expanduser()
     if not source.is_absolute():
@@ -46,10 +47,10 @@ def _read_external_json(
         metadata = os.fstat(stream.fileno())
         if not stat.S_ISREG(metadata.st_mode):
             raise PermissionError(f"{description} must be a regular file")
-        if metadata.st_size > MAX_OPERATOR_DOCUMENT_BYTES:
+        if metadata.st_size > max_bytes:
             raise PermissionError(f"{description} exceeds the size limit")
-        raw = stream.read(MAX_OPERATOR_DOCUMENT_BYTES + 1)
-    if len(raw) > MAX_OPERATOR_DOCUMENT_BYTES:
+        raw = stream.read(max_bytes + 1)
+    if len(raw) > max_bytes:
         raise PermissionError(f"{description} exceeds the size limit")
     try:
         value = json.loads(raw.decode("utf-8"))
@@ -146,7 +147,9 @@ def _existing_path_from_env(name: str, default: str | None = None) -> Path:
     return path
 
 
-def _make_live_authority(source_registry: Path, corpus_manifest: Path):
+def _make_live_authority(
+    source_registry: Path, corpus_manifest: Path, repository_root: Path
+):
     from aviy.security.authentication import AuthenticationService
     from aviy.training.authorization import TrainingApprovalAuthority
 
@@ -165,6 +168,13 @@ def _make_live_authority(source_registry: Path, corpus_manifest: Path):
     candidate_root = _existing_path_from_env(
         "AVIY_TRAINING_CANDIDATE_ROOT", "data/candidate_reviews"
     )
+    for description, operator_path in (
+        ("Approver roster", roster_path),
+        ("Training evidence root", evidence_root),
+        ("Training approval audit head", audit_head),
+    ):
+        if _inside(operator_path.resolve(strict=True), repository_root.resolve()):
+            raise PermissionError(f"{description} must be stored outside the repository")
     try:
         roster = json.loads(roster_path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -248,7 +258,19 @@ def benchmark_command(
             tokenizer_scope_path, expected_stage="tokenizer_training",
             repository_root=root,
         )
-        authority = _make_live_authority(source_registry, corpus_manifest)
+        _read_external_json(
+            suite_manifest, repository_root=root, description="Suite manifest",
+            max_bytes=2_000_000,
+        )
+        _read_external_json(
+            training_evidence, repository_root=root, description="Training evidence",
+            max_bytes=2_000_000,
+        )
+        _read_external_json(
+            evaluation_evidence, repository_root=root, description="Evaluation evidence",
+            max_bytes=2_000_000,
+        )
+        authority = _make_live_authority(source_registry, corpus_manifest, root)
         training_handle = TrainingApprovalHandle(authority, training_approval_id)
         tokenizer_handle = TrainingApprovalHandle(authority, tokenizer_approval_id)
         from aviy.evaluation.capability import run_inference_benchmark
