@@ -7,7 +7,7 @@ import uvicorn
 
 from aviy.corpus_governance.cli import corpus_app
 from aviy.data_ingestion.cli import ingestion_app
-from aviy.evaluation.operator_preflight import app as evaluation_app
+from aviy.evaluation.operator_benchmark import app as evaluation_app
 from aviy.training.lifecycle_cli import lifecycle_app
 
 app = typer.Typer(name="aviy", help="Aviy local intelligence platform.")
