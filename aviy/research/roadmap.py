@@ -203,11 +203,9 @@ def build_capability_gap_register(
         fingerprint = _report_identity(report)
         if fingerprint in reports_by_fingerprint:
             raise ValueError("Duplicate capability report fingerprint")
-        context = contexts.get(fingerprint)
+        context = contexts.get(fingerprint, {})
         if not isinstance(context, dict):
-            raise PermissionError(
-                "Each capability report requires an independent evidence-verification context"
-            )
+            raise TypeError("Evidence-verification context must be an object")
         _execution_verified(report, context)
         reports_by_fingerprint[fingerprint] = report
 
