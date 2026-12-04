@@ -7,7 +7,6 @@ preflight never generates text, loads weights, or starts training.
 from __future__ import annotations
 
 import hashlib
-import inspect
 import json
 import platform
 import sys
@@ -19,11 +18,11 @@ import torch
 
 from aviy.evaluation.benchmarks import (
     BenchmarkSuite,
-    normalize_for_comparison,
     run_benchmark,
-    write_benchmark_report,
+    validate_benchmark_result,
 )
 from aviy.evaluation.operator_trust import load_operator_trust_roots
+from aviy.evaluation.scoring import get_scorer_contract
 from aviy.evaluation.trusted_evidence import (
     verify_evaluation_evidence,
     verify_training_evidence,
@@ -38,7 +37,7 @@ from aviy.inference.runtime import (
 from aviy.models.base_model import BaseModelConfig
 from aviy.training.authorization import TrainingApprovalHandle, TrainingApprovalScope
 
-BENCHMARK_CONTRACT_FORMAT = "aviy-capability-benchmark-contract-v1"
+BENCHMARK_CONTRACT_FORMAT = "aviy-capability-benchmark-contract-v2"
 SUITE_MANIFEST_FORMAT = "aviy-benchmark-suite-v1"
 SCORER_ID = "normalized_exact_match"
 SCORER_VERSION = "1"
@@ -199,18 +198,6 @@ def _validate_suite_manifest(
     return manifest, _sha256_file(manifest_path)
 
 
-def _scorer_sha256() -> str:
-    normalization_source = inspect.getsource(normalize_for_comparison)
-    scoring_source = inspect.getsource(run_benchmark)
-    scorer_contract = (
-        "normalized_exact_match:v1\\n"
-        "prediction_normalized_equals_expected_normalized\\n"
-        + normalization_source
-        + "\\n"
-        + scoring_source
-    )
-    return _sha256_bytes(scorer_contract.encode("utf-8"))
-
 def build_benchmark_run_contract(
     artifact_directory: str | Path,
     suite: BenchmarkSuite,
@@ -219,6 +206,10 @@ def build_benchmark_run_contract(
     generation: GenerationConfig | None = None,
     seed: int = 42,
     device: str = "cpu",
+    scorer_id: str = SCORER_ID,
+    scorer_version: str = SCORER_VERSION,
+    scorer_unit: str | None = None,
+    scorer_absolute_tolerance: float | None = None,
     training_evidence_path: str | Path | None = None,
     evaluation_evidence_path: str | Path | None = None,
     trust_roots_path: str | Path | None = None,
@@ -234,6 +225,10 @@ def build_benchmark_run_contract(
         raise ValueError("seed must be a non-negative integer")
     if not isinstance(device, str) or not device.strip():
         raise ValueError("device must be a non-empty string")
+    scorer_contract = get_scorer_contract(
+        scorer_id, scorer_version, unit=scorer_unit,
+        absolute_tolerance=scorer_absolute_tolerance,
+    )
 
     readiness = inspect_inference_artifact(artifact_directory)
     if readiness.get("ready") is not True:
@@ -327,12 +322,7 @@ def build_benchmark_run_contract(
             "rights_evidence_reference": suite_manifest["rights_evidence_reference"],
         },
         "evaluation_dataset_verification": dataset_verification,
-        "scorer": {
-            "id": SCORER_ID,
-            "version": SCORER_VERSION,
-            "sha256": _scorer_sha256(),
-            "interpretation": "normalized exact string match only",
-        },
+        "scorer": scorer_contract.as_dict(),
         "generation": asdict(settings),
         "seed": seed,
         "runtime": {
@@ -357,7 +347,11 @@ def run_inference_benchmark(
     generation: GenerationConfig | None = None,
     seed: int = 42,
     device: str = "cpu",
-    repeatability_runs: int = 1,
+    repeatability_runs: int = 2,
+    scorer_id: str = SCORER_ID,
+    scorer_version: str = SCORER_VERSION,
+    scorer_unit: str | None = None,
+    scorer_absolute_tolerance: float | None = None,
     training_evidence_path: str | Path | None = None,
     evaluation_evidence_path: str | Path | None = None,
     trust_roots_path: str | Path | None = None,
@@ -380,6 +374,10 @@ def run_inference_benchmark(
         generation=settings,
         seed=seed,
         device=device,
+        scorer_id=scorer_id,
+        scorer_version=scorer_version,
+        scorer_unit=scorer_unit,
+        scorer_absolute_tolerance=scorer_absolute_tolerance,
         training_evidence_path=training_evidence_path,
         evaluation_evidence_path=evaluation_evidence_path,
         trust_roots_path=trust_roots_path,
@@ -408,20 +406,27 @@ def run_inference_benchmark(
         seed=seed,
         repeatability_runs=repeatability_runs,
         require_all_dimensions=False,
+        scorer_id=scorer_id,
+        scorer_version=scorer_version,
+        scorer_unit=scorer_unit,
+        scorer_absolute_tolerance=scorer_absolute_tolerance,
+        comparison_context={
+            "model": contract["model"],
+            "generation": contract["generation"],
+            "runtime": contract["runtime"],
+        },
     )
+    validate_benchmark_result(result)
     report: dict[str, object] = {
-        "format": "aviy-capability-benchmark-report-v1",
+        "format": "aviy-capability-benchmark-report-v2",
         "synthetic": False,
         "claim_type": "observed_model_output_not_general_capability_proof",
         "contract": contract,
         "contract_sha256": contract["contract_sha256"],
-        "scoring_limitations": [
-            "normalized exact match only",
-            "does not establish reasoning quality",
-            "does not establish factuality or calibration",
-            "does not establish safety or instruction-following quality",
-            "does not establish statistical significance",
-        ],
+        "scoring_limitations": list(get_scorer_contract(
+            scorer_id, scorer_version, unit=scorer_unit,
+            absolute_tolerance=scorer_absolute_tolerance,
+        ).limitations),
         "results": result,
     }
     report["report_sha256"] = _sha256_bytes(
@@ -430,6 +435,51 @@ def run_inference_benchmark(
     return report
 
 
+def validate_capability_report(report: dict[str, object]) -> None:
+    """Reject malformed, tampered, or unsupported capability reports."""
+    required = {
+        "format", "synthetic", "claim_type", "contract", "contract_sha256",
+        "scoring_limitations", "results", "report_sha256",
+    }
+    if set(report) != required or report.get("format") != "aviy-capability-benchmark-report-v2":
+        raise ValueError("Capability report schema or format is invalid")
+    contract = report["contract"]
+    results = report["results"]
+    if not isinstance(contract, dict) or not isinstance(results, dict):
+        raise TypeError("Capability report contract and results must be objects")
+    if contract.get("format") != BENCHMARK_CONTRACT_FORMAT:
+        raise ValueError("Capability report run contract format is unsupported")
+    if report["synthetic"] is not False or report["claim_type"] != "observed_model_output_not_general_capability_proof":
+        raise ValueError("Capability report claim metadata is invalid")
+    limitations = report["scoring_limitations"]
+    if not isinstance(limitations, list) or any(not isinstance(item, str) for item in limitations):
+        raise ValueError("Capability report scoring limitations are invalid")
+    contract_scorer = contract.get("scorer")
+    result_scorer = results.get("scorer")
+    if not isinstance(contract_scorer, dict) or contract_scorer != result_scorer:
+        raise ValueError("Capability report scorer contract does not match benchmark results")
+    if limitations != contract_scorer.get("limitations"):
+        raise ValueError("Capability report scoring limitations do not match scorer contract")
+    declared_contract_hash = report["contract_sha256"]
+    if not isinstance(declared_contract_hash, str) or contract.get("contract_sha256") != declared_contract_hash:
+        raise ValueError("Capability report contract fingerprint mismatch")
+    contract_payload = {key: value for key, value in contract.items() if key != "contract_sha256"}
+    actual_contract_hash = _sha256_bytes(_canonical_json(contract_payload).encode("utf-8"))
+    if actual_contract_hash != declared_contract_hash:
+        raise ValueError("Capability report contract fingerprint mismatch")
+    validate_benchmark_result(results)
+    payload = {key: value for key, value in report.items() if key != "report_sha256"}
+    actual_report_hash = _sha256_bytes(_canonical_json(payload).encode("utf-8"))
+    if report["report_sha256"] != actual_report_hash:
+        raise ValueError("Capability report fingerprint mismatch")
+
+
 def save_capability_report(report: dict[str, object], destination: str | Path) -> None:
-    """Write a capability report using deterministic key ordering."""
-    write_benchmark_report(report, destination)
+    """Validate and write a capability report using deterministic key ordering."""
+    validate_capability_report(report)
+    target = Path(destination)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(
+        json.dumps(report, sort_keys=True, indent=2, ensure_ascii=False, allow_nan=False) + "\\n",
+        encoding="utf-8",
+    )

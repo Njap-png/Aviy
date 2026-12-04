@@ -214,5 +214,5 @@ def test_benchmark_command_rejects_repository_output_before_authority_setup(
             repository_root=repository,
             device="cpu",
             seed=42,
-            repeatability_runs=1,
+            repeatability_runs=2,
         )

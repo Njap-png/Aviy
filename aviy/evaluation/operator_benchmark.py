@@ -304,7 +304,11 @@ def benchmark_command(
     repository_root: Path = typer.Option(Path.cwd(), "--repository-root"),  # noqa: B008
     device: str = typer.Option("cpu", "--device"),
     seed: int = typer.Option(42, "--seed", min=0),
-    repeatability_runs: int = typer.Option(1, "--repeatability-runs", min=1),
+    repeatability_runs: int = typer.Option(2, "--repeatability-runs", min=2),
+    scorer_id: str = typer.Option("normalized_exact_match", "--scorer"),
+    scorer_version: str = typer.Option("1", "--scorer-version"),
+    scorer_unit: str | None = typer.Option(None, "--scorer-unit"),
+    scorer_absolute_tolerance: float | None = typer.Option(None, "--scorer-absolute-tolerance", min=0.0),
 ) -> None:
     """Run a benchmark only after every independent evidence and approval gate verifies."""
     try:
@@ -327,6 +331,12 @@ def benchmark_command(
         if not destination.parent.is_dir():
             raise FileNotFoundError("Benchmark report parent directory must already exist")
         suite = load_benchmark_suite(suite_path, repository_root=root)
+        from aviy.evaluation.scoring import get_scorer_contract
+
+        get_scorer_contract(
+            scorer_id, scorer_version, unit=scorer_unit,
+            absolute_tolerance=scorer_absolute_tolerance,
+        )
         training_scope = load_approval_scope(
             training_scope_path, expected_stage="base_pretraining",
             repository_root=root,
@@ -350,7 +360,10 @@ def benchmark_command(
         authority = _make_live_authority(source_registry, corpus_manifest, root)
         training_handle = TrainingApprovalHandle(authority, training_approval_id)
         tokenizer_handle = TrainingApprovalHandle(authority, tokenizer_approval_id)
-        from aviy.evaluation.capability import run_inference_benchmark
+        from aviy.evaluation.capability import (
+            run_inference_benchmark,
+            validate_capability_report,
+        )
 
         report = run_inference_benchmark(
             artifact_path,
@@ -359,6 +372,10 @@ def benchmark_command(
             device=device,
             seed=seed,
             repeatability_runs=repeatability_runs,
+            scorer_id=scorer_id,
+            scorer_version=scorer_version,
+            scorer_unit=scorer_unit,
+            scorer_absolute_tolerance=scorer_absolute_tolerance,
             training_evidence_path=training_evidence,
             evaluation_evidence_path=evaluation_evidence,
             trust_roots_path=trust_roots,
@@ -368,6 +385,7 @@ def benchmark_command(
             tokenizer_approval=tokenizer_handle,
             tokenizer_scope=tokenizer_scope,
         )
+        validate_capability_report(report)
         _write_report_atomically(report, destination)
         results = report.get("results")
         case_count = results.get("cases") if isinstance(results, dict) else None
