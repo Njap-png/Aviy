@@ -21,8 +21,8 @@ from aviy.evaluation.benchmarks import (
     run_benchmark,
     validate_benchmark_result,
 )
-from aviy.evaluation.scoring import get_scorer_contract
 from aviy.evaluation.operator_trust import load_operator_trust_roots
+from aviy.evaluation.scoring import get_scorer_contract
 from aviy.evaluation.trusted_evidence import (
     verify_evaluation_evidence,
     verify_training_evidence,
