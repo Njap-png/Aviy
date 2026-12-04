@@ -308,6 +308,16 @@ def validate_evaluation_bundle(bundle: dict[str, Any]) -> None:
             raise ValueError("Admission cannot exist without a measurement report")
     else:
         validate_measurement_report(report, manifest, blueprints)
+        expected_review_counts = {
+            "assigned": len(records),
+            "completed": sum(item["completion_state"] == "complete" for item in records),
+            "abstained": sum(item["completion_state"] == "abstain" for item in records),
+            "invalid": sum(item["completion_state"] == "invalid" for item in records),
+            "adjudicated": len(adjudications),
+            "unresolved": sum(item["resolution"] != "resolved" for item in adjudications),
+        }
+        if report["human_review"] != expected_review_counts:
+            raise ValueError("Measurement report human-review counts do not match bundled review history")
         if admission is not None:
             validate_measurement_admission(admission)
             if (
