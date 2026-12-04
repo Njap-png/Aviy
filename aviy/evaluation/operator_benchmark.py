@@ -304,7 +304,7 @@ def benchmark_command(
     repository_root: Path = typer.Option(Path.cwd(), "--repository-root"),  # noqa: B008
     device: str = typer.Option("cpu", "--device"),
     seed: int = typer.Option(42, "--seed", min=0),
-    repeatability_runs: int = typer.Option(1, "--repeatability-runs", min=1),
+    repeatability_runs: int = typer.Option(2, "--repeatability-runs", min=2),
     scorer_id: str = typer.Option("normalized_exact_match", "--scorer"),
     scorer_version: str = typer.Option("1", "--scorer-version"),
     scorer_unit: str | None = typer.Option(None, "--scorer-unit"),
