@@ -341,6 +341,20 @@ def validate_capability_gap_register(register: dict[str, object]) -> None:
             for key in ("report_sha256", "benchmark_fingerprint"):
                 if not isinstance(finding[key], str) or not _SHA256.fullmatch(finding[key]):
                     raise ValueError(f"Finding {key} is invalid")
+            dimension = str(finding["dimension"])
+            if dimension not in declared_thresholds:
+                raise ValueError("Measured finding has no declared threshold")
+            if finding["minimum_score_rate"] != declared_thresholds[dimension]:
+                raise ValueError("Measured finding threshold does not match policy")
+            expected_status = (
+                "observed_gap"
+                if finding["score_rate"] < finding["minimum_score_rate"]
+                else "no_detected_gap_within_measured_scope"
+            )
+            if status != expected_status:
+                raise ValueError("Measured finding status contradicts its declared threshold")
+            if finding["report_sha256"] not in report_fingerprints:
+                raise ValueError("Measured finding references an unknown capability report")
             _object(finding["scorer"], "finding scorer")
             model_hashes = _object(finding["model_fingerprints"], "model fingerprints")
             if any(
@@ -391,6 +405,11 @@ def validate_capability_gap_register(register: dict[str, object]) -> None:
         ):
             if not isinstance(comparison[key], str) or not _SHA256.fullmatch(comparison[key]):
                 raise ValueError(f"Statistical comparison {key} is invalid")
+        if (
+            comparison["baseline_report_sha256"] not in report_fingerprints
+            or comparison["candidate_report_sha256"] not in report_fingerprints
+        ):
+            raise ValueError("Statistical comparison references an unknown capability report")
         _object(comparison["overall"], "statistical overall result")
         _object(comparison["dimensions"], "statistical dimension results")
         _text(comparison["interpretation"], "statistical interpretation")
