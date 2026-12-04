@@ -12,8 +12,8 @@ from typing import Any
 
 import typer
 
-from aviy.evaluation.operator_preflight import app
 from aviy.evaluation.benchmarks import BenchmarkCase, BenchmarkSuite
+from aviy.evaluation.operator_preflight import app
 from aviy.training.authorization import TrainingApprovalHandle, TrainingApprovalScope
 
 SUITE_FORMAT = "aviy-benchmark-suite-cases-v1"
