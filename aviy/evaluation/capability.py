@@ -225,6 +225,10 @@ def build_benchmark_run_contract(
         raise ValueError("seed must be a non-negative integer")
     if not isinstance(device, str) or not device.strip():
         raise ValueError("device must be a non-empty string")
+    scorer_contract = get_scorer_contract(
+        scorer_id, scorer_version, unit=scorer_unit,
+        absolute_tolerance=scorer_absolute_tolerance,
+    )
 
     readiness = inspect_inference_artifact(artifact_directory)
     if readiness.get("ready") is not True:
@@ -318,10 +322,7 @@ def build_benchmark_run_contract(
             "rights_evidence_reference": suite_manifest["rights_evidence_reference"],
         },
         "evaluation_dataset_verification": dataset_verification,
-        "scorer": get_scorer_contract(
-            scorer_id, scorer_version, unit=scorer_unit,
-            absolute_tolerance=scorer_absolute_tolerance,
-        ).as_dict(),
+        "scorer": scorer_contract.as_dict(),
         "generation": asdict(settings),
         "seed": seed,
         "runtime": {
@@ -446,6 +447,17 @@ def validate_capability_report(report: dict[str, object]) -> None:
     results = report["results"]
     if not isinstance(contract, dict) or not isinstance(results, dict):
         raise ValueError("Capability report contract and results must be objects")
+    if report["synthetic"] is not False or report["claim_type"] != "observed_model_output_not_general_capability_proof":
+        raise ValueError("Capability report claim metadata is invalid")
+    limitations = report["scoring_limitations"]
+    if not isinstance(limitations, list) or any(not isinstance(item, str) for item in limitations):
+        raise ValueError("Capability report scoring limitations are invalid")
+    contract_scorer = contract.get("scorer")
+    result_scorer = results.get("scorer")
+    if not isinstance(contract_scorer, dict) or contract_scorer != result_scorer:
+        raise ValueError("Capability report scorer contract does not match benchmark results")
+    if limitations != contract_scorer.get("limitations"):
+        raise ValueError("Capability report scoring limitations do not match scorer contract")
     declared_contract_hash = report["contract_sha256"]
     if not isinstance(declared_contract_hash, str) or contract.get("contract_sha256") != declared_contract_hash:
         raise ValueError("Capability report contract fingerprint mismatch")
