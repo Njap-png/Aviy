@@ -126,7 +126,7 @@ def test_focused_benchmark_reports_only_present_dimensions():
     dimensions = report["dimensions"]
     assert isinstance(dimensions, dict)
     assert set(dimensions) == {"language_generation", "mathematics"}
-    assert report["accuracy"] == 1.0
+    assert report["score_rate"] == 1.0
 
 
 def test_contract_binds_artifact_suite_scorer_and_generation(tmp_path):
