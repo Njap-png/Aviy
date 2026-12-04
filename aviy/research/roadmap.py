@@ -82,13 +82,35 @@ def _execution_verified(report: dict[str, object]) -> None:
     evaluation = _object(
         contract.get("evaluation_dataset_verification"), "evaluation verification"
     )
+    results = _object(report.get("results"), "benchmark results")
+    training_evidence_hash = training.get("evidence_sha256")
+    evaluation_evidence_hash = evaluation.get("evidence_sha256")
     if (
-        training.get("capability_execution_permitted") is not True
+        training.get("status") != "verified"
+        or training.get("capability_execution_permitted") is not True
+        or training.get("m7_training_approval_verified") is not True
+        or training.get("m7_tokenizer_approval_verified") is not True
+        or not isinstance(training_evidence_hash, str)
+        or not _SHA256.fullmatch(training_evidence_hash)
+        or not isinstance(training.get("signer_key_id"), str)
+        or not training["signer_key_id"].strip()
+        or not isinstance(training.get("training_run_id"), str)
+        or not training["training_run_id"].strip()
+        or not isinstance(training.get("training_approval_id"), str)
+        or not training["training_approval_id"].strip()
+        or not isinstance(training.get("tokenizer_approval_id"), str)
+        or not training["tokenizer_approval_id"].strip()
+        or evaluation.get("status") != "verified"
         or evaluation.get("capability_execution_permitted") is not True
+        or not isinstance(evaluation_evidence_hash, str)
+        or not _SHA256.fullmatch(evaluation_evidence_hash)
+        or not isinstance(evaluation.get("signer_key_id"), str)
+        or not evaluation["signer_key_id"].strip()
+        or evaluation.get("case_count") != results.get("cases")
     ):
         raise PermissionError(
-            "Capability evidence requires independently verified training and "
-            "evaluation provenance; preflight-only or blocked reports are not evidence"
+            "Capability evidence requires verified signed training and evaluation "
+            "evidence summaries with matching approval and case provenance"
         )
 
 
