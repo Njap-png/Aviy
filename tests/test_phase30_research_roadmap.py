@@ -60,6 +60,16 @@ def _allow_fixture_validation(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(roadmap, "_execution_verified", lambda report, context: None)
 
 
+def _first_finding_id(register: dict[str, object]) -> str:
+    findings = register.get("findings")
+    if not isinstance(findings, list) or not findings or not isinstance(findings[0], dict):
+        raise AssertionError("Expected at least one finding object")
+    identifier = findings[0].get("id")
+    if not isinstance(identifier, str):
+        raise AssertionError("Finding identifier must be a string")
+    return identifier
+
+
 def _proposal() -> dict[str, Any]:
     return {
         "program_id": "math-reasoning-study",
@@ -89,8 +99,12 @@ def test_gap_register_is_deterministic_and_thresholds_are_explicit(
     )
 
     assert register == repeated
-    assert register["findings"][0]["status"] == "observed_gap"
-    assert register["findings"][0]["minimum_score_rate"] == 0.7
+    findings = register["findings"]
+    assert isinstance(findings, list)
+    first_finding = findings[0]
+    assert isinstance(first_finding, dict)
+    assert first_finding["status"] == "observed_gap"
+    assert first_finding["minimum_score_rate"] == 0.7
     roadmap.validate_capability_gap_register(register)
 
 
@@ -187,7 +201,7 @@ def test_research_programs_bind_findings_and_require_falsifiable_criteria(
         [report], minimum_score_rates={"mathematics": 0.7}
     )
     proposal = _proposal()
-    proposal["finding_ids"] = [register["findings"][0]["id"]]
+    proposal["finding_ids"] = [_first_finding_id(register)]
     programs = roadmap.build_research_program_set(register, [proposal])
     roadmap.validate_research_program_set(programs, register)
 
