@@ -118,7 +118,7 @@ def _require_string_list(value: object, field: str) -> list[str]:
         not isinstance(item, str) or not item.strip() for item in value
     ):
         raise ValueError(f"{field} must be a list of non-empty strings")
-    return value
+    return [item for item in value if isinstance(item, str)]
 
 
 def _require_object(
@@ -225,7 +225,11 @@ def _validate_nested_contracts(blueprint: dict[str, Any]) -> None:
         sampling["exclusion_criteria"], "sampling_plan.exclusion_criteria"
     )
     target_count = sampling["target_count"]
-    if isinstance(target_count, bool) or not isinstance(target_count, int) or target_count < 1:
+    if (
+        isinstance(target_count, bool)
+        or not isinstance(target_count, int)
+        or target_count < 1
+    ):
         raise ValueError("sampling_plan.target_count must be a positive integer")
     _require_text(sampling["rationale"], "sampling_plan.rationale")
 
