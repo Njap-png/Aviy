@@ -6,7 +6,6 @@ from pathlib import Path
 
 import pytest
 
-from aviy.training.authorization import TrainingStage
 from aviy.evaluation.operator_benchmark import (
     SCOPE_FORMAT,
     SUITE_FORMAT,
@@ -14,6 +13,7 @@ from aviy.evaluation.operator_benchmark import (
     load_approval_scope,
     load_benchmark_suite,
 )
+from aviy.training.authorization import TrainingStage
 
 
 def _write_external(tmp_path: Path, name: str, value: dict[str, object]) -> Path:
