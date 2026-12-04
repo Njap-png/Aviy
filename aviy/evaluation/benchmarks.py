@@ -97,6 +97,7 @@ def run_benchmark(
     scorer_version: str = "1",
     scorer_unit: str | None = None,
     scorer_absolute_tolerance: float | None = None,
+    comparison_context: dict[str, object] | None = None,
 ) -> dict[str, object]:
     """Run a deterministic scorer; repeatability means repeated-call agreement only."""
     from aviy.evaluation.scoring import get_scorer_contract, score_prediction
@@ -154,8 +155,19 @@ def run_benchmark(
         if groups[dimension] or require_all_dimensions
     }
     scored = sum(bool(item["score"]) for item in outputs)
+    suite_fingerprint = hashlib.sha256(_canonical({
+        "name": suite.name,
+        "cases": [
+            {"case_id": case.case_id, "dimension": case.dimension,
+             "prompt": case.prompt, "expected": case.expected}
+            for case in suite.cases
+        ],
+    }).encode("utf-8")).hexdigest()
+    context = comparison_context or {}
+    _canonical(context)
     deterministic_payload = {
-        "format": "aviy-benchmark-v2", "suite": suite.name, "seed": seed,
+        "format": "aviy-benchmark-v2", "suite": suite.name,
+        "suite_sha256": suite_fingerprint, "comparison_context": context, "seed": seed,
         "scorer": scorer.as_dict(), "cases": len(outputs),
         "score_rate": scored / len(outputs),
         "repeatability": sum(bool(item["repeatable"]) for item in outputs) / len(outputs),
@@ -174,7 +186,7 @@ def run_benchmark(
 def validate_benchmark_result(report: dict[str, object]) -> None:
     """Validate schema, case uniqueness/count, finite metrics, and deterministic hash."""
     required = {
-        "format", "suite", "seed", "scorer", "cases", "score_rate",
+        "format", "suite", "suite_sha256", "comparison_context", "seed", "scorer", "cases", "score_rate",
         "repeatability", "repeatability_runs", "dimensions", "outputs",
         "elapsed_seconds", "cases_per_second", "reproducibility_fingerprint",
         "repeatability_note",
@@ -225,7 +237,7 @@ def validate_benchmark_result(report: dict[str, object]) -> None:
         _finite_rate(metrics["score_rate"], "dimension score_rate")
         _finite_rate(metrics["repeatability"], "dimension repeatability")
     deterministic = {key: report[key] for key in (
-        "format", "suite", "seed", "scorer", "cases", "score_rate",
+        "format", "suite", "suite_sha256", "comparison_context", "seed", "scorer", "cases", "score_rate",
         "repeatability", "repeatability_runs", "dimensions", "outputs",
     )}
     expected = hashlib.sha256(_canonical(deterministic).encode("utf-8")).hexdigest()
@@ -245,7 +257,7 @@ def compare_regression(
     validate_benchmark_result(candidate)
     for value in (minimum_accuracy, maximum_drop):
         _finite_rate(value, "Regression threshold")
-    contract_keys = ("suite", "seed", "scorer")
+    contract_keys = ("suite", "suite_sha256", "comparison_context", "seed", "scorer", "cases")
     if any(baseline[key] != candidate[key] for key in contract_keys):
         raise ValueError("Baseline and candidate benchmark contracts are incompatible")
     old = _finite_rate(baseline["score_rate"], "baseline score_rate")
