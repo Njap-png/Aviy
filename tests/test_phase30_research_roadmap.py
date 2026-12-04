@@ -25,11 +25,28 @@ def _fixture_report(
         "report_sha256": fingerprint,
         "synthetic": True,
         "contract": {
-            "training_provenance": {"capability_execution_permitted": True},
-            "evaluation_dataset_verification": {"capability_execution_permitted": True},
+            "training_provenance": {
+                "status": "verified",
+                "capability_execution_permitted": True,
+                "m7_training_approval_verified": True,
+                "m7_tokenizer_approval_verified": True,
+                "evidence_sha256": "c" * 64,
+                "signer_key_id": "fixture-training-signer",
+                "training_run_id": "fixture-training-run",
+                "training_approval_id": "fixture-training-approval",
+                "tokenizer_approval_id": "fixture-tokenizer-approval",
+            },
+            "evaluation_dataset_verification": {
+                "status": "verified",
+                "capability_execution_permitted": True,
+                "evidence_sha256": "d" * 64,
+                "signer_key_id": "fixture-rights-signer",
+                "case_count": 10,
+            },
             "model": {"model_sha256": "a" * 64},
         },
         "results": {
+            "cases": 10,
             "suite": "fixture-suite",
             "scorer": {"id": "fixture-scorer"},
             "dimensions": dimensions or {
