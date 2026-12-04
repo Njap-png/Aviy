@@ -11,7 +11,6 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 EVALUATION_DIMENSIONS = (
     "knowledge_accuracy", "reasoning", "instruction_following",
@@ -207,6 +206,9 @@ def validate_benchmark_result(report: dict[str, object]) -> None:
     outputs = report["outputs"]
     if isinstance(count, bool) or not isinstance(count, int) or count < 1 or not isinstance(outputs, list) or count != len(outputs):
         raise ValueError("Benchmark case count does not match outputs")
+    repeatability_runs = report["repeatability_runs"]
+    if isinstance(repeatability_runs, bool) or not isinstance(repeatability_runs, int) or repeatability_runs < 1:
+        raise ValueError("repeatability_runs is invalid")
     ids: set[str] = set()
     for item in outputs:
         if not isinstance(item, dict) or set(item) != {"case_id", "dimension", "score", "prediction", "repeat_predictions", "repeatable"}:
@@ -218,7 +220,7 @@ def validate_benchmark_result(report: dict[str, object]) -> None:
             raise ValueError("Benchmark case output values are invalid")
         if not isinstance(item["repeat_predictions"], list) or not item["repeat_predictions"] or any(not isinstance(value, str) for value in item["repeat_predictions"]):
             raise ValueError("Benchmark repeat predictions are invalid")
-        if len(item["repeat_predictions"]) != report["repeatability_runs"]:
+        if len(item["repeat_predictions"]) != repeatability_runs:
             raise ValueError("Benchmark repeat prediction count is inconsistent")
         ids.add(case_id)
     _finite_rate(report["score_rate"], "score_rate")
@@ -227,12 +229,21 @@ def validate_benchmark_result(report: dict[str, object]) -> None:
         value = report[key]
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
             raise ValueError(f"{key} must be finite and non-negative")
-    if isinstance(report["repeatability_runs"], bool) or not isinstance(report["repeatability_runs"], int) or report["repeatability_runs"] < 1:
-        raise ValueError("repeatability_runs is invalid")
     scorer = report["scorer"]
     if not isinstance(scorer, dict) or set(scorer) != {"id", "version", "metric_name", "interpretation", "limitations", "implementation_sha256", "unit", "absolute_tolerance"}:
         raise ValueError("Scorer contract is invalid")
-    if not isinstance(scorer["id"], str) or not isinstance(scorer["version"], str) or not isinstance(scorer["implementation_sha256"], str) or len(scorer["implementation_sha256"]) != 64:
+    fingerprint = scorer["implementation_sha256"]
+    if (
+        not isinstance(scorer["id"], str)
+        or not isinstance(scorer["version"], str)
+        or not isinstance(scorer["metric_name"], str)
+        or not isinstance(scorer["interpretation"], str)
+        or not isinstance(scorer["limitations"], list)
+        or any(not isinstance(item, str) for item in scorer["limitations"])
+        or not isinstance(fingerprint, str)
+        or len(fingerprint) != 64
+        or any(char not in "0123456789abcdef" for char in fingerprint)
+    ):
         raise ValueError("Scorer contract identity or fingerprint is invalid")
     dimensions = report["dimensions"]
     if not isinstance(dimensions, dict):
@@ -245,7 +256,8 @@ def validate_benchmark_result(report: dict[str, object]) -> None:
         _finite_rate(metrics["score_rate"], "dimension score_rate")
         _finite_rate(metrics["repeatability"], "dimension repeatability")
     output_scores = [bool(item["score"]) for item in outputs]
-    if sum(output_scores) / count != report["score_rate"]:
+    aggregate_score_rate = _finite_rate(report["score_rate"], "score_rate")
+    if sum(output_scores) / count != aggregate_score_rate:
         raise ValueError("Benchmark aggregate score rate is inconsistent")
     dimension_counts: dict[str, int] = defaultdict(int)
     dimension_scores: dict[str, list[bool]] = defaultdict(list)
@@ -258,10 +270,12 @@ def validate_benchmark_result(report: dict[str, object]) -> None:
     if set(dimensions) != set(dimension_counts):
         raise ValueError("Benchmark dimension coverage is inconsistent")
     for dimension, metrics in dimensions.items():
+        dimension_score_rate = _finite_rate(metrics["score_rate"], "dimension score_rate")
+        dimension_repeatability = _finite_rate(metrics["repeatability"], "dimension repeatability")
         if (
             metrics["cases"] != dimension_counts[dimension]
-            or metrics["score_rate"] != sum(dimension_scores[dimension]) / dimension_counts[dimension]
-            or metrics["repeatability"] != sum(dimension_repeats[dimension]) / dimension_counts[dimension]
+            or dimension_score_rate != sum(dimension_scores[dimension]) / dimension_counts[dimension]
+            or dimension_repeatability != sum(dimension_repeats[dimension]) / dimension_counts[dimension]
         ):
             raise ValueError("Benchmark dimension aggregates are inconsistent")
     deterministic = {key: report[key] for key in (
@@ -277,13 +291,13 @@ def compare_regression(
     baseline: dict[str, object],
     candidate: dict[str, object],
     *,
-    minimum_accuracy: float = 0.0,
+    minimum_score_rate: float = 0.0,
     maximum_drop: float = 0.02,
 ) -> dict[str, object]:
     """Compare only reports with identical suite, scorer, seed, and case contracts."""
     validate_benchmark_result(baseline)
     validate_benchmark_result(candidate)
-    for value in (minimum_accuracy, maximum_drop):
+    for value in (minimum_score_rate, maximum_drop):
         _finite_rate(value, "Regression threshold")
     contract_keys = ("suite", "suite_sha256", "comparison_context", "seed", "scorer", "cases")
     if any(baseline[key] != candidate[key] for key in contract_keys):
@@ -302,7 +316,7 @@ def compare_regression(
         dimension_changes[dimension] = float(new_metrics["score_rate"]) - float(old_metrics["score_rate"])
     drop = old - new
     return {
-        "passed": new >= minimum_accuracy and drop <= maximum_drop,
+        "passed": new >= minimum_score_rate and drop <= maximum_drop,
         "baseline_score_rate": old, "candidate_score_rate": new,
         "score_rate_change": new - old, "dimension_score_rate_changes": dimension_changes,
         "significance_claimed": False,
