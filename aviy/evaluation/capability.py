@@ -22,7 +22,6 @@ from aviy.evaluation.benchmarks import (
     normalize_for_comparison,
     run_benchmark,
     validate_benchmark_result,
-    write_benchmark_report,
 )
 from aviy.evaluation.scoring import get_scorer_contract
 from aviy.evaluation.operator_trust import load_operator_trust_roots
@@ -451,4 +450,9 @@ def validate_capability_report(report: dict[str, object]) -> None:
 def save_capability_report(report: dict[str, object], destination: str | Path) -> None:
     """Validate and write a capability report using deterministic key ordering."""
     validate_capability_report(report)
-    write_benchmark_report(report, destination)
+    target = Path(destination)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(
+        json.dumps(report, sort_keys=True, indent=2, ensure_ascii=False, allow_nan=False) + "\\n",
+        encoding="utf-8",
+    )
