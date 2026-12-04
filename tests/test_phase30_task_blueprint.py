@@ -9,6 +9,7 @@ from aviy.evaluation.task_blueprint import (
     compute_blueprint_sha256,
     create_task_blueprint,
     validate_task_blueprint,
+    validate_task_blueprint_collection,
 )
 
 
@@ -204,3 +205,14 @@ def test_creation_does_not_accept_caller_supplied_fingerprint() -> None:
 
     with pytest.raises(ValueError, match="Do not supply"):
         create_task_blueprint(fields)
+
+
+
+def test_collection_rejects_duplicate_task_ids() -> None:
+    first = create_task_blueprint(_fields())
+    second_fields = _fields()
+    second_fields["revision"] = 2
+    second = create_task_blueprint(second_fields)
+
+    with pytest.raises(ValueError, match="Duplicate task_id"):
+        validate_task_blueprint_collection([first, second])
