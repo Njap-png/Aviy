@@ -78,7 +78,7 @@ def _inputs(*, synthetic: bool = True, outcome: str = "scored"):
         "version": 1,
         "suite_id": "admission-suite",
         "revision": 1,
-        "status": "draft",
+        "status": "eligible_for_external_review",
         "language": "en",
         "tasks": [{
             "task_id": blueprint["task_id"],
