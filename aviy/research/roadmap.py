@@ -463,7 +463,7 @@ def validate_capability_gap_register(register: dict[str, object]) -> None:
 
     statistical_comparisons = register["statistical_comparisons"]
     if not isinstance(statistical_comparisons, list):
-        raise ValueError("Statistical comparisons must be a list")
+        raise TypeError("Statistical comparisons must be a list")
     for comparison_value in statistical_comparisons:
         comparison = _object(comparison_value, "statistical comparison record")
         expected_comparison_fields = {
@@ -506,7 +506,7 @@ def build_research_program_set(
         raise ValueError("At least one research proposal is required")
     finding_items = gap_register.get("findings")
     if not isinstance(finding_items, list):
-        raise ValueError("Gap register findings are invalid")
+        raise TypeError("Gap register findings are invalid")
     findings = {
         str(item["id"]): item for item in finding_items
         if isinstance(item, dict)
@@ -582,7 +582,7 @@ def validate_research_program_set(
         raise ValueError("Research program set references a stale gap register")
     programs = program_set.get("programs")
     if not isinstance(programs, list):
-        raise ValueError("Research program list is invalid")
+        raise TypeError("Research program list is invalid")
     proposals = []
     for item_value in programs:
         item = _object(item_value, "research program")
@@ -611,7 +611,7 @@ def build_roadmap_proposal(
     validate_research_program_set(program_set, gap_register)
     program_items = program_set.get("programs")
     if not isinstance(program_items, list):
-        raise ValueError("Research program list is invalid")
+        raise TypeError("Research program list is invalid")
     programs = {
         str(item["program_id"]): item for item in program_items
         if isinstance(item, dict)
@@ -692,7 +692,7 @@ def validate_roadmap_proposal(
     dependencies: dict[str, list[str]] = {}
     sequence = roadmap.get("sequence")
     if not isinstance(sequence, list):
-        raise ValueError("Roadmap sequence is invalid")
+        raise TypeError("Roadmap sequence is invalid")
     for item_value in sequence:
         item = _object(item_value, "roadmap sequence item")
         if set(item) != {"position", "program_id", "depends_on", "decision_gate"}:
@@ -704,7 +704,7 @@ def validate_roadmap_proposal(
         )
     deferred_value = roadmap.get("deferred_items")
     if not isinstance(deferred_value, list):
-        raise ValueError("Roadmap deferred items are invalid")
+        raise TypeError("Roadmap deferred items are invalid")
     deferred = _string_list(deferred_value, "deferred_items", allow_empty=True)
     expected = build_roadmap_proposal(
         gap_register, program_set, dependencies=dependencies,
