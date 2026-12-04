@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+from typing import Any
 
 import pytest
 
@@ -11,7 +12,7 @@ from aviy.evaluation.task_blueprint import (
 )
 
 
-def _fields() -> dict[str, object]:
+def _fields() -> dict[str, Any]:
     return {
         "format": "aviy-evaluation-task-blueprint-v1",
         "version": 1,
