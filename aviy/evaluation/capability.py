@@ -18,7 +18,6 @@ import torch
 
 from aviy.evaluation.benchmarks import (
     BenchmarkSuite,
-    normalize_for_comparison,
     run_benchmark,
     validate_benchmark_result,
 )
