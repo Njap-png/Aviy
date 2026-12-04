@@ -305,6 +305,10 @@ def benchmark_command(
     device: str = typer.Option("cpu", "--device"),
     seed: int = typer.Option(42, "--seed", min=0),
     repeatability_runs: int = typer.Option(1, "--repeatability-runs", min=1),
+    scorer_id: str = typer.Option("normalized_exact_match", "--scorer"),
+    scorer_version: str = typer.Option("1", "--scorer-version"),
+    scorer_unit: str | None = typer.Option(None, "--scorer-unit"),
+    scorer_absolute_tolerance: float | None = typer.Option(None, "--scorer-absolute-tolerance", min=0.0),
 ) -> None:
     """Run a benchmark only after every independent evidence and approval gate verifies."""
     try:
@@ -362,6 +366,10 @@ def benchmark_command(
             device=device,
             seed=seed,
             repeatability_runs=repeatability_runs,
+            scorer_id=scorer_id,
+            scorer_version=scorer_version,
+            scorer_unit=scorer_unit,
+            scorer_absolute_tolerance=scorer_absolute_tolerance,
             training_evidence_path=training_evidence,
             evaluation_evidence_path=evaluation_evidence,
             trust_roots_path=trust_roots,
