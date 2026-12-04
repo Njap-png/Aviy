@@ -171,6 +171,7 @@ def run_benchmark(
         "score_rate": scored / len(outputs),
         "accuracy": scored / len(outputs),
         "accuracy_alias_note": "Deprecated compatibility alias for score_rate; interpret only using the declared scorer contract.",
+        "metric_note": "score_rate is the scorer-defined success rate; repeatability measures agreement across repeated predictor calls and is not reliability or general capability.",
         "repeatability": sum(bool(item["repeatable"]) for item in outputs) / len(outputs),
         "repeatability_runs": repeatability_runs, "dimensions": dimensions,
         "outputs": outputs,
@@ -188,7 +189,7 @@ def validate_benchmark_result(report: dict[str, object]) -> None:
     """Validate schema, case uniqueness/count, finite metrics, and deterministic hash."""
     required = {
         "format", "suite", "suite_sha256", "comparison_context", "seed", "scorer", "cases", "score_rate",
-        "accuracy", "accuracy_alias_note", "repeatability", "repeatability_runs", "dimensions", "outputs",
+        "accuracy", "accuracy_alias_note", "metric_note", "repeatability", "repeatability_runs", "dimensions", "outputs",
         "elapsed_seconds", "cases_per_second", "reproducibility_fingerprint",
         "repeatability_note",
     }
@@ -196,6 +197,8 @@ def validate_benchmark_result(report: dict[str, object]) -> None:
         raise ValueError("Benchmark result schema or format is invalid")
     if report["accuracy_alias_note"] != "Deprecated compatibility alias for score_rate; interpret only using the declared scorer contract.":
         raise ValueError("Benchmark accuracy compatibility alias metadata is invalid")
+    if report["metric_note"] != "score_rate is the scorer-defined success rate; repeatability measures agreement across repeated predictor calls and is not reliability or general capability.":
+        raise ValueError("Benchmark metric interpretation is invalid")
     if report["repeatability_note"] != "Agreement across repeated predictor calls; not correctness, reliability, or general capability.":
         raise ValueError("Benchmark repeatability interpretation is invalid")
     if not isinstance(report["suite"], str) or not report["suite"].strip():
@@ -310,7 +313,7 @@ def validate_benchmark_result(report: dict[str, object]) -> None:
             raise ValueError("Benchmark dimension aggregates are inconsistent")
     deterministic = {key: report[key] for key in (
         "format", "suite", "suite_sha256", "comparison_context", "seed", "scorer", "cases", "score_rate",
-        "accuracy", "accuracy_alias_note", "repeatability", "repeatability_runs", "dimensions", "outputs",
+        "accuracy", "accuracy_alias_note", "metric_note", "repeatability", "repeatability_runs", "dimensions", "outputs",
     )}
     expected = hashlib.sha256(_canonical(deterministic).encode("utf-8")).hexdigest()
     declared_fingerprint = report["reproducibility_fingerprint"]
