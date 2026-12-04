@@ -11,8 +11,8 @@ import hashlib
 import inspect
 import math
 import re
-from dataclasses import dataclass
 from collections.abc import Callable
+from dataclasses import dataclass
 
 from aviy.evaluation.benchmarks import normalize_for_comparison
 
