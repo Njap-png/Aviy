@@ -179,7 +179,7 @@ def _validate_review_history(
             or isinstance(rubric_revision, bool)
             or not isinstance(rubric_revision, int)
         ):
-            raise ValueError("Review record requires a valid rubric revision reference")
+            raise TypeError("Review record requires a valid rubric revision reference")
         rubric = rubric_map.get((rubric_id, rubric_revision))
         if rubric is None:
             raise ValueError("Review record references an absent rubric revision")
@@ -217,7 +217,7 @@ def _validate_review_history(
             or isinstance(rubric_revision, bool)
             or not isinstance(rubric_revision, int)
         ):
-            raise ValueError("Adjudication requires a valid rubric revision reference")
+            raise TypeError("Adjudication requires a valid rubric revision reference")
         rubric = rubric_map.get((rubric_id, rubric_revision))
         if rubric is None:
             raise ValueError("Adjudication references an absent rubric revision")
