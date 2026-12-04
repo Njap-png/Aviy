@@ -300,7 +300,7 @@ def build_capability_gap_register(
 
 
 def validate_capability_gap_register(register: dict[str, object]) -> None:
-    """Validate strict schema, identifiers, findings, and canonical content hash."""
+    """Validate strict schema, identifiers, and canonical content hash."""
     required = {
         "format", "version", "findings", "infrastructure_blockers",
         "threshold_policy", "capability_report_sha256",
@@ -310,6 +310,27 @@ def validate_capability_gap_register(register: dict[str, object]) -> None:
         raise ValueError("Capability gap register schema is invalid")
     if register["format"] != GAP_REGISTER_FORMAT or register["version"] != 1:
         raise ValueError("Capability gap register version is unsupported")
+
+    report_fingerprints = _string_list(
+        register["capability_report_sha256"],
+        "capability_report_sha256",
+        allow_empty=True,
+    )
+    if any(not _SHA256.fullmatch(value) for value in report_fingerprints):
+        raise ValueError("Capability report fingerprint list is invalid")
+    _string_list(register["infrastructure_blockers"], "infrastructure_blockers", allow_empty=True)
+    _string_list(register["limitations"], "limitations")
+    threshold_policy = _object(register["threshold_policy"], "threshold policy")
+    if set(threshold_policy) != {"minimum_score_rates", "meaning"}:
+        raise ValueError("Threshold policy schema is invalid")
+    _text(threshold_policy["meaning"], "threshold policy meaning")
+    declared_thresholds = _object(
+        threshold_policy["minimum_score_rates"], "minimum score rates"
+    )
+    for dimension, value in declared_thresholds.items():
+        _text(dimension, "threshold dimension")
+        _finite_rate(value, f"threshold for {dimension}")
+
     findings = register["findings"]
     if not isinstance(findings, list) or not findings:
         raise ValueError("Capability gap register findings are invalid")
@@ -334,21 +355,26 @@ def validate_capability_gap_register(register: dict[str, object]) -> None:
             _text(finding["dimension"], "finding dimension")
             _text(finding["suite"], "finding suite")
             _text(finding["scope_limit"], "finding scope_limit")
-            if isinstance(finding["cases"], bool) or not isinstance(finding["cases"], int) or finding["cases"] < 1:
+            if (
+                isinstance(finding["cases"], bool)
+                or not isinstance(finding["cases"], int)
+                or finding["cases"] < 1
+            ):
                 raise ValueError("Finding case count is invalid")
-            _finite_rate(finding["score_rate"], "finding score_rate")
-            _finite_rate(finding["minimum_score_rate"], "finding minimum_score_rate")
+            score = _finite_rate(finding["score_rate"], "finding score_rate")
+            threshold = _finite_rate(
+                finding["minimum_score_rate"], "finding minimum_score_rate"
+            )
             for key in ("report_sha256", "benchmark_fingerprint"):
                 if not isinstance(finding[key], str) or not _SHA256.fullmatch(finding[key]):
                     raise ValueError(f"Finding {key} is invalid")
             dimension = str(finding["dimension"])
             if dimension not in declared_thresholds:
                 raise ValueError("Measured finding has no declared threshold")
-            if finding["minimum_score_rate"] != declared_thresholds[dimension]:
+            if threshold != declared_thresholds[dimension]:
                 raise ValueError("Measured finding threshold does not match policy")
             expected_status = (
-                "observed_gap"
-                if finding["score_rate"] < finding["minimum_score_rate"]
+                "observed_gap" if score < threshold
                 else "no_detected_gap_within_measured_scope"
             )
             if status != expected_status:
@@ -357,36 +383,17 @@ def validate_capability_gap_register(register: dict[str, object]) -> None:
                 raise ValueError("Measured finding references an unknown capability report")
             _object(finding["scorer"], "finding scorer")
             model_hashes = _object(finding["model_fingerprints"], "model fingerprints")
-            if any(
+            if not model_hashes or any(
                 not isinstance(value, str) or not _SHA256.fullmatch(value)
                 for value in model_hashes.values()
             ):
                 raise ValueError("Finding model fingerprints are invalid")
-        elif status == "not_measured":
-            if set(finding) != {"id", "dimension", "status", "reason"}:
-                raise ValueError("Not-measured finding schema is invalid")
-            _text(finding["dimension"], "finding dimension")
-            _text(finding["reason"], "finding reason")
         else:
             if set(finding) != {"id", "dimension", "status", "reason"}:
-                raise ValueError("Insufficient-evidence finding schema is invalid")
+                raise ValueError("Non-measured finding schema is invalid")
             _text(finding["dimension"], "finding dimension")
             _text(finding["reason"], "finding reason")
-    _string_list(register["infrastructure_blockers"], "infrastructure_blockers", allow_empty=True)
-    report_fingerprints = _string_list(
-        register["capability_report_sha256"], "capability_report_sha256", allow_empty=True
-    )
-    if any(not _SHA256.fullmatch(value) for value in report_fingerprints):
-        raise ValueError("Capability report fingerprint list is invalid")
-    _string_list(register["limitations"], "limitations")
-    threshold_policy = _object(register["threshold_policy"], "threshold policy")
-    if set(threshold_policy) != {"minimum_score_rates", "meaning"}:
-        raise ValueError("Threshold policy schema is invalid")
-    _text(threshold_policy["meaning"], "threshold policy meaning")
-    declared_thresholds = _object(threshold_policy["minimum_score_rates"], "minimum score rates")
-    for dimension, value in declared_thresholds.items():
-        _text(dimension, "threshold dimension")
-        _finite_rate(value, f"threshold for {dimension}")
+
     statistical_comparisons = register["statistical_comparisons"]
     if not isinstance(statistical_comparisons, list):
         raise ValueError("Statistical comparisons must be a list")
@@ -413,11 +420,12 @@ def validate_capability_gap_register(register: dict[str, object]) -> None:
         _object(comparison["overall"], "statistical overall result")
         _object(comparison["dimensions"], "statistical dimension results")
         _text(comparison["interpretation"], "statistical interpretation")
+
     register_hash = register["register_sha256"]
     if not isinstance(register_hash, str) or not _SHA256.fullmatch(register_hash):
         raise ValueError("Capability gap register fingerprint is invalid")
     payload = {key: value for key, value in register.items() if key != "register_sha256"}
-    if register["register_sha256"] != _digest(payload):
+    if register_hash != _digest(payload):
         raise ValueError("Capability gap register fingerprint mismatch")
 
 
