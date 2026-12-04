@@ -280,7 +280,7 @@ def build_capability_gap_register(
                     key: model[key] for key in sorted(model)
                     if key.endswith("_sha256") and isinstance(model[key], str)
                 },
-                "scope_limit": "Finding applies only to this suite, scorer, model artifact, and measured cases.",
+                "scope_limit": "Finding applies only to the exact measured scope: this suite, scorer, model artifact, and measured cases.",
             })
             covered_dimensions.add(dimension)
 
