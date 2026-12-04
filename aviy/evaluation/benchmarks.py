@@ -192,6 +192,8 @@ def validate_benchmark_result(report: dict[str, object]) -> None:
     }
     if set(report) != required or report.get("format") != "aviy-benchmark-v2":
         raise ValueError("Benchmark result schema or format is invalid")
+    if report["repeatability_note"] != "Agreement across repeated predictor calls; not correctness, reliability, or general capability.":
+        raise ValueError("Benchmark repeatability interpretation is invalid")
     if not isinstance(report["suite"], str) or not report["suite"].strip():
         raise ValueError("Benchmark suite name is invalid")
     suite_digest = report["suite_sha256"]
