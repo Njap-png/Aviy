@@ -172,7 +172,15 @@ def _validate_review_history(
             raise ValueError("Review record requires a stable record_id")
         if record_id in record_map:
             raise ValueError("Duplicate review record ID in evaluation bundle")
-        rubric = rubric_map.get((record.get("rubric_id"), record.get("rubric_revision")))
+        rubric_id = record.get("rubric_id")
+        rubric_revision = record.get("rubric_revision")
+        if (
+            not isinstance(rubric_id, str)
+            or isinstance(rubric_revision, bool)
+            or not isinstance(rubric_revision, int)
+        ):
+            raise ValueError("Review record requires a valid rubric revision reference")
+        rubric = rubric_map.get((rubric_id, rubric_revision))
         if rubric is None:
             raise ValueError("Review record references an absent rubric revision")
         validate_review_record(record, rubric)
@@ -202,9 +210,15 @@ def _validate_review_history(
         if not isinstance(adjudication_id, str) or adjudication_id in adjudication_ids:
             raise ValueError("Adjudication IDs must be present and unique")
         adjudication_ids.add(adjudication_id)
-        rubric = rubric_map.get(
-            (adjudication.get("rubric_id"), adjudication.get("rubric_revision"))
-        )
+        rubric_id = adjudication.get("rubric_id")
+        rubric_revision = adjudication.get("rubric_revision")
+        if (
+            not isinstance(rubric_id, str)
+            or isinstance(rubric_revision, bool)
+            or not isinstance(rubric_revision, int)
+        ):
+            raise ValueError("Adjudication requires a valid rubric revision reference")
+        rubric = rubric_map.get((rubric_id, rubric_revision))
         if rubric is None:
             raise ValueError("Adjudication references an absent rubric revision")
         validate_adjudication(adjudication, rubric)
