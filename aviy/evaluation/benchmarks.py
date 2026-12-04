@@ -243,8 +243,25 @@ def validate_benchmark_result(report: dict[str, object]) -> None:
         or not isinstance(fingerprint, str)
         or len(fingerprint) != 64
         or any(char not in "0123456789abcdef" for char in fingerprint)
+        or (scorer["unit"] is not None and not isinstance(scorer["unit"], str))
+        or (
+            scorer["absolute_tolerance"] is not None
+            and (
+                isinstance(scorer["absolute_tolerance"], bool)
+                or not isinstance(scorer["absolute_tolerance"], (int, float))
+                or not math.isfinite(scorer["absolute_tolerance"])
+            )
+        )
     ):
         raise ValueError("Scorer contract identity or fingerprint is invalid")
+    from aviy.evaluation.scoring import get_scorer_contract
+
+    expected_scorer = get_scorer_contract(
+        scorer["id"], scorer["version"], unit=scorer["unit"],
+        absolute_tolerance=scorer["absolute_tolerance"],
+    )
+    if scorer != expected_scorer.as_dict():
+        raise ValueError("Scorer contract does not match the registered implementation")
     dimensions = report["dimensions"]
     if not isinstance(dimensions, dict):
         raise ValueError("Benchmark dimensions must be an object")
