@@ -267,6 +267,21 @@ def benchmark_command(
     """Run a benchmark only after every independent evidence and approval gate verifies."""
     try:
         root = repository_root.expanduser().resolve(strict=True)
+        artifact_path = artifact.expanduser()
+        if not artifact_path.is_absolute():
+            raise PermissionError("Inference artifact path must be absolute")
+        if any(part.is_symlink() for part in (artifact_path, *artifact_path.parents)):
+            raise PermissionError("Inference artifact symlink path rejected")
+        artifact_path = artifact_path.resolve(strict=True)
+        if not artifact_path.is_dir() or _inside(artifact_path, root):
+            raise PermissionError("Inference artifact must be a directory outside the repository")
+        destination = output.expanduser().absolute()
+        if _inside(destination.resolve().parent, root):
+            raise PermissionError("Benchmark reports must be written outside the repository")
+        if destination.exists() or destination.is_symlink():
+            raise FileExistsError("Benchmark report destination already exists")
+        if not destination.parent.is_dir():
+            raise FileNotFoundError("Benchmark report parent directory must already exist")
         suite = load_benchmark_suite(suite_path, repository_root=root)
         training_scope = load_approval_scope(
             training_scope_path, expected_stage="base_pretraining",
@@ -294,7 +309,7 @@ def benchmark_command(
         from aviy.evaluation.capability import run_inference_benchmark
 
         report = run_inference_benchmark(
-            artifact,
+            artifact_path,
             suite,
             suite_manifest,
             device=device,
@@ -309,9 +324,6 @@ def benchmark_command(
             tokenizer_approval=tokenizer_handle,
             tokenizer_scope=tokenizer_scope,
         )
-        destination = output.expanduser().absolute()
-        if _inside(destination.resolve().parent, root):
-            raise PermissionError("Benchmark reports must be written outside the repository")
         _write_report_atomically(report, destination)
         results = report.get("results")
         case_count = results.get("cases") if isinstance(results, dict) else None
