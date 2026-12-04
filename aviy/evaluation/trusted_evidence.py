@@ -196,15 +196,27 @@ def verify_evaluation_evidence(
     trust_roots: Mapping[str, Mapping[str, str]],
     suite_content_sha256: str,
     case_ids: list[str],
+    suite_manifest_sha256: str | None = None,
 ) -> dict[str, Any]:
     """Verify signed rights/provenance decisions for this exact evaluation suite."""
     envelope, evidence_hash = _read_evidence(evidence_path)
     payload = _verify_envelope(
         envelope, trust_roots=trust_roots, required_role="dataset_rights_reviewer"
     )
+    if suite_manifest_sha256 is not None and (
+        not isinstance(suite_manifest_sha256, str)
+        or len(suite_manifest_sha256) != 64
+        or suite_manifest_sha256 != suite_manifest_sha256.lower()
+        or any(char not in "0123456789abcdef" for char in suite_manifest_sha256)
+    ):
+        raise ValueError("suite_manifest_sha256 must be a lowercase SHA-256 digest")
     cases = payload.get("cases")
     if (
         payload.get("suite_content_sha256") != suite_content_sha256
+        or (
+            suite_manifest_sha256 is not None
+            and payload.get("suite_manifest_sha256") != suite_manifest_sha256
+        )
         or not isinstance(cases, list)
         or [item.get("case_id") for item in cases if isinstance(item, dict)] != case_ids
     ):
@@ -222,10 +234,13 @@ def verify_evaluation_evidence(
             or not item["evidence_reference"].strip()
         ):
             raise PermissionError("evaluation_case_rights_or_provenance_not_verified")
-    return {
+    verification = {
         "status": "verified",
         "evidence_sha256": evidence_hash,
         "signer_key_id": envelope["key_id"],
         "case_count": len(cases),
         "capability_execution_permitted": True,
     }
+    if suite_manifest_sha256 is not None:
+        verification["suite_manifest_sha256"] = suite_manifest_sha256
+    return verification
