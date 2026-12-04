@@ -223,7 +223,8 @@ def build_benchmark_run_contract(
     """Build a hash-bound contract without loading model weights or generating."""
     suite.validate(require_all_dimensions=False)
     if measurement_suite_manifest_sha256 is not None and (
-        len(measurement_suite_manifest_sha256) != 64
+        not isinstance(measurement_suite_manifest_sha256, str)
+        or len(measurement_suite_manifest_sha256) != 64
         or measurement_suite_manifest_sha256 != measurement_suite_manifest_sha256.lower()
         or any(char not in "0123456789abcdef" for char in measurement_suite_manifest_sha256)
     ):
@@ -319,7 +320,9 @@ def build_benchmark_run_contract(
         "rights_evidence_reference": suite_manifest["rights_evidence_reference"],
     }
     if measurement_suite_manifest_sha256 is not None:
-        evaluation_dataset["measurement_suite_manifest_sha256"] = measurement_suite_manifest_sha256
+        evaluation_dataset["measurement_suite_manifest_sha256"] = (
+            measurement_suite_manifest_sha256
+        )
 
     contract: dict[str, object] = {
         "format": BENCHMARK_CONTRACT_FORMAT,
@@ -364,6 +367,7 @@ def run_inference_benchmark(
     scorer_version: str = SCORER_VERSION,
     scorer_unit: str | None = None,
     scorer_absolute_tolerance: float | None = None,
+    measurement_suite_manifest_sha256: str | None = None,
     training_evidence_path: str | Path | None = None,
     evaluation_evidence_path: str | Path | None = None,
     trust_roots_path: str | Path | None = None,
