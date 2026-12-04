@@ -304,8 +304,9 @@ def validate_task_blueprint(blueprint: dict[str, Any]) -> None:
         or dimension in _DISABLED_DIMENSIONS
     ):
         raise ValueError(f"Unsupported or disabled evaluation dimension: {dimension}")
-    for field in ("construct", "task_family", "unit_of_analysis"):
-        _require_text(blueprint[field], field)
+    _require_text(blueprint["construct"], "construct")
+    _require_identifier(blueprint["task_family"], "task_family")
+    _require_text(blueprint["unit_of_analysis"], "unit_of_analysis")
     if blueprint["language"] != "en":
         raise ValueError("Only English task blueprints are supported")
     _validate_nested_contracts(blueprint)
@@ -339,3 +340,19 @@ def create_task_blueprint(fields: dict[str, Any]) -> dict[str, Any]:
     blueprint["blueprint_sha256"] = compute_blueprint_sha256(blueprint)
     validate_task_blueprint(blueprint)
     return blueprint
+
+
+
+def validate_task_blueprint_collection(
+    blueprints: list[dict[str, Any]],
+) -> None:
+    """Validate a collection and enforce task-ID uniqueness within it."""
+    if not isinstance(blueprints, list) or not blueprints:
+        raise ValueError("Task blueprint collection must be a non-empty list")
+    task_ids: set[str] = set()
+    for blueprint in blueprints:
+        validate_task_blueprint(blueprint)
+        task_id = blueprint["task_id"]
+        if task_id in task_ids:
+            raise ValueError(f"Duplicate task_id in collection: {task_id}")
+        task_ids.add(task_id)
