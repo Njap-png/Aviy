@@ -6,7 +6,12 @@ This batch adds metadata-only research contracts. It does not execute model infe
 download datasets, train a tokenizer, run SFT or Base pretraining, create approvals, or
 approve/adopt a roadmap.
 
-The public library entry points are in `aviy.research.roadmap`:
+The public library entry points are in `aviy.research.roadmap`. When capability
+reports are supplied, callers must also supply `evidence_contexts`, keyed by each
+exact report SHA-256. Each context carries the trust-root path, repository root,
+training/evaluation receipt paths, and live training/tokenizer approval handles and
+scopes. With no evidence reports, callers can still generate an explicit
+insufficient-evidence register without an evidence context.
 
 - `build_capability_gap_register` and `validate_capability_gap_register`
 - `build_research_program_set` and `validate_research_program_set`
@@ -32,7 +37,9 @@ repository root, training and evaluation evidence paths, and the training/tokeni
 approval handles and scopes required by the existing M7 authorization APIs. Use a
 separate context for each report fingerprint, especially when comparing different
 model artifacts. This is an operator-side verification input, not a new approval
-mechanism.
+mechanism. The current project state has no approved real training/evaluation evidence,
+so the expected current assessment is insufficient evidence plus explicit
+infrastructure blockers; synthetic test fixtures cannot be used to bypass that state.
 
 Each capability assessment must supply an explicit per-dimension minimum score rate.
 The threshold is an operator-declared assessment criterion, not a universal truth and
