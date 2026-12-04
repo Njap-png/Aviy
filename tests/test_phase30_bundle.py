@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 from typing import Any
 
 import pytest
@@ -16,7 +17,12 @@ from aviy.evaluation.review_contracts import (
     create_rubric,
 )
 from aviy.evaluation.suite_manifest import create_suite_manifest
-from aviy.evaluation.task_blueprint import create_task_blueprint
+from aviy.evaluation.task_blueprint import canonical_json, create_task_blueprint
+
+
+def _rehash(document: dict[str, Any], field: str) -> None:
+    payload = {key: value for key, value in document.items() if key != field}
+    document[field] = hashlib.sha256(canonical_json(payload).encode("utf-8")).hexdigest()
 
 
 def _blueprint() -> dict[str, Any]:
@@ -269,16 +275,18 @@ def test_bundle_rejects_rubric_fingerprint_mismatch() -> None:
 def test_bundle_rejects_review_record_from_another_case() -> None:
     fields = _bundle_fields()
     fields["review_records"][0]["case_id"] = "unlisted-case"
+    _rehash(fields["review_records"][0], "record_sha256")
 
-    with pytest.raises(ValueError, match="fingerprint mismatch"):
+    with pytest.raises(ValueError, match="exact manifest task and case"):
         create_evaluation_bundle(fields)
 
 
 def test_bundle_rejects_adjudication_that_does_not_preserve_source_reviews() -> None:
     fields = _bundle_fields()
     fields["adjudications"][0]["independent_review_refs"] = ["external://missing-review"]
+    _rehash(fields["adjudications"][0], "adjudication_sha256")
 
-    with pytest.raises(ValueError, match="fingerprint mismatch"):
+    with pytest.raises(ValueError, match="preserve and reference included independent reviews"):
         create_evaluation_bundle(fields)
 
 
