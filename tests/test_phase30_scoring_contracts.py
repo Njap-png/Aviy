@@ -63,7 +63,7 @@ def test_numeric_scorer_requires_explicit_matching_unit_and_tolerance() -> None:
         )
     with pytest.raises(ValueError, match="non-finite"):
         score_prediction(
-            "numeric_absolute_tolerance", "1", "NaN kg", "4 kg",
+            "numeric_absolute_tolerance", "1", "1e999 kg", "4 kg",
             unit="kg", absolute_tolerance=0.1,
         )
 
