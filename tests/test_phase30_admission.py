@@ -8,8 +8,8 @@ from aviy.evaluation.admission import (
     create_measurement_admission,
     validate_measurement_admission,
 )
-from aviy.evaluation.scoring import get_scorer_contract
 from aviy.evaluation.measurement_report import create_measurement_report
+from aviy.evaluation.scoring import get_scorer_contract
 from aviy.evaluation.suite_manifest import create_suite_manifest
 from aviy.evaluation.task_blueprint import create_task_blueprint
 
