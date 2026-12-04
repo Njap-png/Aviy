@@ -106,8 +106,8 @@ def run_benchmark(
     suite.validate(require_all_dimensions=require_all_dimensions)
     if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
         raise ValueError("seed must be a non-negative integer")
-    if isinstance(repeatability_runs, bool) or not isinstance(repeatability_runs, int) or repeatability_runs < 1:
-        raise ValueError("repeatability_runs must be a positive integer")
+    if isinstance(repeatability_runs, bool) or not isinstance(repeatability_runs, int) or repeatability_runs < 2:
+        raise ValueError("repeatability_runs must be an integer of at least two to measure repeatability")
     scorer = get_scorer_contract(
         scorer_id, scorer_version, unit=scorer_unit,
         absolute_tolerance=scorer_absolute_tolerance,
@@ -207,8 +207,8 @@ def validate_benchmark_result(report: dict[str, object]) -> None:
     if isinstance(count, bool) or not isinstance(count, int) or count < 1 or not isinstance(outputs, list) or count != len(outputs):
         raise ValueError("Benchmark case count does not match outputs")
     repeatability_runs = report["repeatability_runs"]
-    if isinstance(repeatability_runs, bool) or not isinstance(repeatability_runs, int) or repeatability_runs < 1:
-        raise ValueError("repeatability_runs is invalid")
+    if isinstance(repeatability_runs, bool) or not isinstance(repeatability_runs, int) or repeatability_runs < 2:
+        raise ValueError("repeatability_runs must be at least two")
     ids: set[str] = set()
     for item in outputs:
         if not isinstance(item, dict) or set(item) != {"case_id", "dimension", "score", "prediction", "repeat_predictions", "repeatable"}:
