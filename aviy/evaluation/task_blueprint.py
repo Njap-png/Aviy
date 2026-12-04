@@ -128,13 +128,13 @@ def _require_object(
 ) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise TypeError(f"{field} must be an object")
+    canonical_json(value)
     if set(value) != required_keys:
         missing = sorted(required_keys - set(value))
         unknown = sorted(set(value) - required_keys)
         raise ValueError(
             f"{field} schema is invalid (missing={missing}, unknown={unknown})"
         )
-    canonical_json(value)
     return value
 
 
@@ -276,6 +276,7 @@ def validate_task_blueprint(blueprint: dict[str, Any]) -> None:
     """
     if not isinstance(blueprint, dict):
         raise TypeError("Task blueprint must be an object")
+    canonical_json(blueprint)
     if set(blueprint) != _REQUIRED_FIELDS:
         missing = sorted(_REQUIRED_FIELDS - set(blueprint))
         unknown = sorted(set(blueprint) - _REQUIRED_FIELDS)
