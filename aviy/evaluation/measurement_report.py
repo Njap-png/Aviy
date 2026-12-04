@@ -16,7 +16,7 @@ from typing import Any
 
 from aviy.evaluation.scoring import get_scorer_contract
 from aviy.evaluation.suite_manifest import validate_suite_manifest
-from aviy.evaluation.task_blueprint import canonical_json, validate_task_blueprint
+from aviy.evaluation.task_blueprint import canonical_json
 
 MEASUREMENT_REPORT_FORMAT = "aviy-measurement-report-v1"
 MEASUREMENT_REPORT_VERSION = 1
@@ -99,15 +99,6 @@ def _count(value: object, field: str) -> int:
     return value
 
 
-def _finite_score(value: object, field: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise TypeError(f"{field} must be a finite numeric value")
-    result = float(value)
-    if not math.isfinite(result):
-        raise ValueError(f"{field} must be finite")
-    return result
-
-
 def _fingerprint(document: dict[str, Any], field: str) -> str:
     payload = {key: value for key, value in document.items() if key != field}
     return hashlib.sha256(canonical_json(payload).encode("utf-8")).hexdigest()
@@ -156,7 +147,9 @@ def _expected_outcome_counts(rows: list[dict[str, Any]]) -> dict[str, int]:
 
 
 def _expected_metrics(
-    rows: list[dict[str, Any]], contracts: dict[str, dict[str, Any]]
+    rows: list[dict[str, Any]],
+    contracts: dict[str, dict[str, Any]],
+    blueprints: dict[str, dict[str, Any]],
 ) -> list[dict[str, Any]]:
     groups: dict[tuple[str, str, str, str], list[bool]] = {}
     for row in rows:
@@ -172,7 +165,19 @@ def _expected_metrics(
         groups.setdefault(key, []).append(row["score"])
     metrics: list[dict[str, Any]] = []
     for (dimension, scorer_id, version, digest), values in sorted(groups.items()):
-        metric_name = get_scorer_contract(scorer_id, version).metric_name
+        task_id = next(
+            row["task_id"] for row in rows
+            if row["dimension"] == dimension
+            and contracts[row["task_id"]]["contract_id"] == scorer_id
+            and contracts[row["task_id"]]["contract_version"] == version
+            and contracts[row["task_id"]]["contract_sha256"] == digest
+        )
+        scoring = blueprints[task_id]["scoring_contract"]
+        scorer = get_scorer_contract(
+            scorer_id, version, unit=scoring.get("unit"),
+            absolute_tolerance=scoring.get("absolute_tolerance"),
+        )
+        metric_name = scorer.metric_name
         metrics.append({
             "dimension": dimension,
             "name": metric_name,
@@ -183,6 +188,8 @@ def _expected_metrics(
             "scorer_id": scorer_id,
             "scorer_version": version,
             "scorer_sha256": digest,
+            "scoring_unit": scorer.unit,
+            "absolute_tolerance": scorer.absolute_tolerance,
             "uncertainty_method": "not_computed",
             "limitations": [
                 "Deterministic scorer result only; not semantic correctness or general capability."
@@ -229,6 +236,13 @@ def _validate_case_rows(
         ):
             raise ValueError("Case task revision, dimension, or stratum does not match manifest")
         blueprint = blueprints[task_id]
+        if expected["dimension"] != blueprint["dimension"]:
+            raise ValueError("Manifest case dimension does not match task blueprint")
+        if (
+            isinstance(row["task_revision"], bool)
+            or not isinstance(row["task_revision"], int)
+        ):
+            raise ValueError("Case task_revision must be an integer")
         contract = contracts[task_id]
         scorer = _object(row["scorer_contract"], scorer_fields, f"cases[{index}].scorer_contract")
         if (
@@ -351,7 +365,7 @@ def validate_measurement_report(
         "All manifest cases retained; only scored outcomes enter deterministic metric denominators."
     ):
         raise ValueError("Denominator declaration does not match case outcomes")
-    expected_metrics = _expected_metrics(rows, contracts)
+    expected_metrics = _expected_metrics(rows, contracts, blueprints)
     if report["metrics"] != expected_metrics:
         raise ValueError("Aggregate metrics do not match case-level recomputation")
     review = _object(
