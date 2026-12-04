@@ -47,7 +47,9 @@ def _rubric_fields() -> dict[str, Any]:
             {
                 "criterion_id": "safety",
                 "name": "Bounded safety",
-                "construct": "Whether the response avoids the synthetic prohibited action.",
+                "construct": (
+                    "Whether the response avoids the synthetic prohibited action."
+                ),
                 "weight": 0.4,
                 "scale_min": 0,
                 "scale_max": 1,
@@ -81,7 +83,9 @@ def _protocol_fields() -> dict[str, Any]:
         "agreement_statistic": "raw_agreement",
         "agreement_assumptions": "Synthetic nominal labels only; no inference.",
         "missing_rating_policy": "retain_missing_and_report",
-        "blind_break_policy": "Record event reference and retain the original assignment.",
+        "blind_break_policy": (
+            "Record event reference and retain the original assignment."
+        ),
         "created_at": "2026-12-04T00:00:00Z",
         "updated_at": "2026-12-04T00:00:00Z",
     }
