@@ -112,7 +112,7 @@ def get_scorer_contract(
             ),
         )
     if scorer_id == "numeric_absolute_tolerance" and version == "1":
-        if not isinstance(unit, str) or not unit.strip():
+        if not isinstance(unit, str) or not unit.strip() or unit != unit.strip():
             raise ValueError("Numeric scorer requires an explicit unit")
         if (
             isinstance(absolute_tolerance, bool)
