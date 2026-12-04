@@ -146,3 +146,12 @@ def test_regression_rejects_changed_runtime_context() -> None:
     )
     with pytest.raises(ValueError, match="incompatible"):
         compare_regression(baseline, candidate)
+
+
+
+def test_repeatability_requires_multiple_predictor_calls() -> None:
+    with pytest.raises(ValueError, match="at least two"):
+        run_benchmark(
+            _suite(), lambda prompt: "4",
+            require_all_dimensions=False, repeatability_runs=1,
+        )
