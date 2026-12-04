@@ -10,8 +10,11 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from aviy.evaluation.capability import (
+    build_benchmark_run_contract,
+    run_inference_benchmark,
+)
 from aviy.evaluation.operator_preflight import build_operator_preflight
-from aviy.evaluation.capability import build_benchmark_run_contract, run_inference_benchmark
 from aviy.evaluation.operator_trust import (
     MAX_TRUST_ROOTS_BYTES,
     TRUST_ROOTS_FORMAT,
@@ -116,17 +119,25 @@ def test_rejects_invalid_schema_keys_and_roles(
     payload = _payload()
     assert callable(mutate)
     mutate(payload)  # type: ignore[operator]
-    config = _write_config(tmp_path / "invalid.json", payload)
+    repository = tmp_path / "repository"
+    repository.mkdir()
+    external = tmp_path / "operator-config"
+    external.mkdir()
+    config = _write_config(external / "invalid.json", payload)
     with pytest.raises(PermissionError, match=message):
-        load_operator_trust_roots(config, repository_root=tmp_path)
+        load_operator_trust_roots(config, repository_root=repository)
 
 
 def test_rejects_missing_required_role(tmp_path: Path) -> None:
     payload = _payload()
     payload["keys"] = payload["keys"][:1]  # type: ignore[index]
-    config = _write_config(tmp_path / "missing-role.json", payload)
+    repository = tmp_path / "repository"
+    repository.mkdir()
+    external = tmp_path / "operator-config"
+    external.mkdir()
+    config = _write_config(external / "missing-role.json", payload)
     with pytest.raises(PermissionError, match="required_roles_missing"):
-        load_operator_trust_roots(config, repository_root=tmp_path)
+        load_operator_trust_roots(config, repository_root=repository)
 
 
 def test_rejects_oversized_config(tmp_path: Path) -> None:
