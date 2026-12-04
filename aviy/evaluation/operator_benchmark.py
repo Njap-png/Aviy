@@ -237,6 +237,11 @@ def _make_live_authority(
         raise PermissionError("Training approver roster is missing or invalid") from exc
     if not isinstance(roster, dict):
         raise TypeError("Training approver roster must be a JSON object")
+    source_store_root = None
+    if os.environ.get("AVIY_SOURCE_REGISTRY_STORE_ROOT"):
+        source_store_root = _existing_path_from_env("AVIY_SOURCE_REGISTRY_STORE_ROOT")
+        if not source_store_root.is_dir():
+            raise PermissionError("Source registry store root must be an existing directory")
     authentication = AuthenticationService(
         database=auth_db, signing_key=auth_key.encode("utf-8")
     )
@@ -249,10 +254,7 @@ def _make_live_authority(
         evidence_root=evidence_root,
         audit_head=audit_head,
         candidate_root=candidate_root,
-        source_registry_store_root=(
-            _existing_path_from_env("AVIY_SOURCE_REGISTRY_STORE_ROOT")
-            if os.environ.get("AVIY_SOURCE_REGISTRY_STORE_ROOT") else None
-        ),
+        source_registry_store_root=source_store_root,
     )
 
 
