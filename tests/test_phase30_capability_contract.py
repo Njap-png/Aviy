@@ -120,7 +120,7 @@ def test_focused_benchmark_reports_only_present_dimensions():
         suite,
         lambda prompt: "Hello." if "greeting" in prompt else "4",
         require_all_dimensions=False,
-        repeatability_runs=1,
+        repeatability_runs=2,
     )
 
     assert report["cases"] == 2
@@ -245,7 +245,7 @@ def test_capability_report_binds_contract_scorer_and_results(tmp_path):
         suite,
         lambda prompt: "Hello." if "greeting" in prompt else "4",
         require_all_dimensions=False,
-        repeatability_runs=1,
+        repeatability_runs=2,
     )
     scorer = contract["scorer"]
     assert isinstance(scorer, dict)
