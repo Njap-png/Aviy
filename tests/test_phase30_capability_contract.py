@@ -267,3 +267,35 @@ def test_capability_report_binds_contract_scorer_and_results(tmp_path):
     tampered["synthetic"] = True
     with pytest.raises(ValueError, match="claim metadata"):
         validate_capability_report(tampered)
+
+
+
+def test_contract_can_bind_a_batch8_measurement_manifest(tmp_path):
+    artifact = make_artifact(tmp_path)
+    suite = make_suite()
+    manifest = write_suite_manifest(tmp_path, suite)
+
+    contract = build_benchmark_run_contract(
+        artifact,
+        suite,
+        manifest,
+        measurement_suite_manifest_sha256="f" * 64,
+    )
+
+    dataset = contract["evaluation_dataset"]
+    assert isinstance(dataset, dict)
+    assert dataset["measurement_suite_manifest_sha256"] == "f" * 64
+
+
+def test_contract_rejects_invalid_batch8_manifest_fingerprint(tmp_path):
+    artifact = make_artifact(tmp_path)
+    suite = make_suite()
+    manifest = write_suite_manifest(tmp_path, suite)
+
+    with pytest.raises(ValueError, match="measurement_suite_manifest_sha256"):
+        build_benchmark_run_contract(
+            artifact,
+            suite,
+            manifest,
+            measurement_suite_manifest_sha256="not-a-digest",
+        )

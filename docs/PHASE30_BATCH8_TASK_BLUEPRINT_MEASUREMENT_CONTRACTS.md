@@ -367,6 +367,46 @@ The validator must reject:
 
 Report validation verifies structure and content integrity only. It does not independently verify external rights, privacy, reviewer identity, trust roots, signed evidence, M7 approvals, or model provenance. Existing verification components must continue to do those jobs.
 
+## 10.5 Admission adapter and Batch 7 handoff
+
+The Batch 8 admission adapter is a narrow compatibility check, not a second
+trust system. It accepts a completed, non-synthetic measurement report only
+when it is bound to an existing Batch 7 capability report and the existing
+Batch 7 evidence verifier succeeds.
+
+For a new Batch 8 run, the operator must pass the exact Batch 8
+`manifest_sha256` as `measurement_suite_manifest_sha256` to
+`build_benchmark_run_contract` / `run_inference_benchmark`. The signed
+evaluation-evidence payload must carry that same value in
+`suite_manifest_sha256`. The existing `verify_evaluation_evidence` function
+checks the signed value; Batch 7's `_execution_verified` path rechecks it when
+the capability report is consumed. This parameter is optional for historical
+Batch 7 reports, preserving their existing behavior, but it is mandatory for a
+Batch 8 handoff.
+
+The adapter additionally requires:
+
+- the measurement report's `run_contract_sha256` to equal the Batch 7
+  capability report's exact `contract_sha256`;
+- the capability report's `evaluation_dataset.measurement_suite_manifest_sha256`
+  to equal the supplied Batch 8 manifest fingerprint;
+- exact suite identity, case count, ordered case IDs, dimensions, boolean
+  outcomes, and scorer ID/version/implementation fingerprint agreement;
+- a suite manifest status of `eligible_for_external_review`, with no review
+  packet carrying a `HOLD` disposition;
+- every case to have a deterministic scored outcome, because the legacy Batch 7
+  report format cannot represent the full Batch 8 terminal-outcome taxonomy.
+
+Synthetic, blocked, incomplete, partially scored, mismatched, or unverifiable
+reports remain `HOLD`. The only positive adapter status is
+`eligible_for_external_review`; there is no `approved` or
+`execution_authorized` status. The adapter invokes the existing Batch 7
+independent evidence verifier, does not issue approvals, and does not itself
+admit a report to a capability-gap register. Batch 7 must still validate and
+reverify its original capability report at the point of use. A SHA-256
+fingerprint or an adapter result is not a signature, rights decision, reviewer
+identity, legal approval, or permission to execute a benchmark.
+
 ## 11. Dimension-specific scoring instructions
 
 ### 11.1 Closed-form deterministic tasks

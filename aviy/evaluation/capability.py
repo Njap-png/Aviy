@@ -210,6 +210,7 @@ def build_benchmark_run_contract(
     scorer_version: str = SCORER_VERSION,
     scorer_unit: str | None = None,
     scorer_absolute_tolerance: float | None = None,
+    measurement_suite_manifest_sha256: str | None = None,
     training_evidence_path: str | Path | None = None,
     evaluation_evidence_path: str | Path | None = None,
     trust_roots_path: str | Path | None = None,
@@ -221,6 +222,13 @@ def build_benchmark_run_contract(
 ) -> dict[str, object]:
     """Build a hash-bound contract without loading model weights or generating."""
     suite.validate(require_all_dimensions=False)
+    if measurement_suite_manifest_sha256 is not None and (
+        not isinstance(measurement_suite_manifest_sha256, str)
+        or len(measurement_suite_manifest_sha256) != 64
+        or measurement_suite_manifest_sha256 != measurement_suite_manifest_sha256.lower()
+        or any(char not in "0123456789abcdef" for char in measurement_suite_manifest_sha256)
+    ):
+        raise ValueError("measurement_suite_manifest_sha256 must be a lowercase SHA-256 digest")
     if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
         raise ValueError("seed must be a non-negative integer")
     if not isinstance(device, str) or not device.strip():
@@ -294,11 +302,27 @@ def build_benchmark_run_contract(
                 trust_roots=operator_roots,
                 suite_content_sha256=suite_content_hash,
                 case_ids=[case.case_id for case in suite.cases],
+                suite_manifest_sha256=measurement_suite_manifest_sha256,
             )
     artifact_hashes = readiness.get("file_sha256")
     model_config_hash = readiness.get("model_config_sha256")
     if not isinstance(artifact_hashes, dict) or not isinstance(model_config_hash, str):
         raise TypeError("Verified artifact fingerprints have invalid types")
+
+    evaluation_dataset: dict[str, object] = {
+        "suite": suite.name,
+        "suite_manifest_sha256": suite_hash,
+        "suite_content_sha256": suite_content_hash,
+        "case_count": len(suite.cases),
+        "language": suite_manifest["language"],
+        "rights_review_status": "declared_not_independently_validated",
+        "provenance_status": "declared_not_independently_validated",
+        "rights_evidence_reference": suite_manifest["rights_evidence_reference"],
+    }
+    if measurement_suite_manifest_sha256 is not None:
+        evaluation_dataset["measurement_suite_manifest_sha256"] = (
+            measurement_suite_manifest_sha256
+        )
 
     contract: dict[str, object] = {
         "format": BENCHMARK_CONTRACT_FORMAT,
@@ -311,16 +335,7 @@ def build_benchmark_run_contract(
             "model_config_sha256": model_config_hash,
             "model_type": "AviyBaseLM",
         },
-        "evaluation_dataset": {
-            "suite": suite.name,
-            "suite_manifest_sha256": suite_hash,
-            "suite_content_sha256": suite_content_hash,
-            "case_count": len(suite.cases),
-            "language": suite_manifest["language"],
-            "rights_review_status": "declared_not_independently_validated",
-            "provenance_status": "declared_not_independently_validated",
-            "rights_evidence_reference": suite_manifest["rights_evidence_reference"],
-        },
+        "evaluation_dataset": evaluation_dataset,
         "evaluation_dataset_verification": dataset_verification,
         "scorer": scorer_contract.as_dict(),
         "generation": asdict(settings),
@@ -352,6 +367,7 @@ def run_inference_benchmark(
     scorer_version: str = SCORER_VERSION,
     scorer_unit: str | None = None,
     scorer_absolute_tolerance: float | None = None,
+    measurement_suite_manifest_sha256: str | None = None,
     training_evidence_path: str | Path | None = None,
     evaluation_evidence_path: str | Path | None = None,
     trust_roots_path: str | Path | None = None,
@@ -378,6 +394,7 @@ def run_inference_benchmark(
         scorer_version=scorer_version,
         scorer_unit=scorer_unit,
         scorer_absolute_tolerance=scorer_absolute_tolerance,
+        measurement_suite_manifest_sha256=measurement_suite_manifest_sha256,
         training_evidence_path=training_evidence_path,
         evaluation_evidence_path=evaluation_evidence_path,
         trust_roots_path=trust_roots_path,

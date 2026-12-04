@@ -134,6 +134,13 @@ def _execution_verified(
     for output in outputs:
         item = _object(output, "benchmark case output")
         case_ids.append(_text(item.get("case_id"), "benchmark case id"))
+    measurement_manifest_sha256 = dataset.get("measurement_suite_manifest_sha256")
+    if measurement_manifest_sha256 is not None:
+        measurement_manifest_sha256 = _text(
+            measurement_manifest_sha256, "measurement suite manifest fingerprint"
+        )
+        if not _SHA256.fullmatch(measurement_manifest_sha256):
+            raise PermissionError("Measurement suite manifest fingerprint is invalid")
     evaluation = verify_evaluation_evidence(
         cast(str | Path, context["evaluation_evidence_path"]),
         trust_roots=roots,
@@ -141,6 +148,7 @@ def _execution_verified(
             dataset.get("suite_content_sha256"), "suite content fingerprint"
         ),
         case_ids=case_ids,
+        suite_manifest_sha256=cast(str | None, measurement_manifest_sha256),
     )
     if (
         contract.get("training_provenance") != training
