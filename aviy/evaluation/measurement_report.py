@@ -261,7 +261,7 @@ def _validate_case_rows(
             isinstance(row["task_revision"], bool)
             or not isinstance(row["task_revision"], int)
         ):
-            raise ValueError("Case task_revision must be an integer")
+            raise TypeError("Case task_revision must be an integer")
         contract = contracts[task_id]
         scorer = _object(row["scorer_contract"], scorer_fields, f"cases[{index}].scorer_contract")
         if (
@@ -288,14 +288,15 @@ def _validate_case_rows(
             _text(row["output_ref"], f"cases[{index}].output_ref")
         if row["error_category"] is not None:
             _identifier(row["error_category"], f"cases[{index}].error_category")
-        if outcome in {
-            "malformed", "timeout", "execution_error", "missing",
-            "human_review_pending", "human_review_unresolved", "excluded_predeclared",
-        }:
-            if row["error_category"] is None and outcome not in {
-                "human_review_pending", "human_review_unresolved"
-            }:
-                raise ValueError("Failure outcomes require a bounded error_category")
+        if (
+            outcome in {
+                "malformed", "timeout", "execution_error", "missing",
+                "human_review_pending", "human_review_unresolved", "excluded_predeclared",
+            }
+            and row["error_category"] is None
+            and outcome not in {"human_review_pending", "human_review_unresolved"}
+        ):
+            raise ValueError("Failure outcomes require a bounded error_category")
         if outcome == "scored" and row["error_category"] is not None:
             raise ValueError("Scored outcomes cannot carry an error_category")
         digest = _digest(row["case_sha256"], f"cases[{index}].case_sha256")
