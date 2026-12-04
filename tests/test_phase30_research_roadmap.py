@@ -128,6 +128,23 @@ def test_no_detected_gap_is_scoped_and_not_generalized(
     assert "exact measured scope" in finding["scope_limit"]
 
 
+def test_report_dimensions_without_thresholds_are_marked_not_measured(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _allow_fixture_validation(monkeypatch)
+    report = _fixture_report("missing-threshold")
+    register = roadmap.build_capability_gap_register(
+        [report], minimum_score_rates={"coding": 0.7}
+    )
+    statuses = {
+        item["dimension"]: item["status"]
+        for item in register["findings"]
+        if isinstance(item, dict)
+    }
+    assert statuses["mathematics"] == "not_measured"
+    assert statuses["coding"] == "not_measured"
+
+
 def test_missing_evidence_is_insufficient_and_unmeasured_is_not_success(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
