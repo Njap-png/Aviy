@@ -249,10 +249,14 @@ def _legacy_report(manifest: dict[str, Any]) -> dict[str, object]:
             "evaluation_dataset": {
                 "suite": manifest["suite_id"],
                 "case_count": 1,
+                "measurement_suite_manifest_sha256": manifest["manifest_sha256"],
             },
             "scorer": scorer,
             "training_provenance": {"evidence_sha256": "c" * 64},
-            "evaluation_dataset_verification": {"evidence_sha256": "d" * 64},
+            "evaluation_dataset_verification": {
+                "evidence_sha256": "d" * 64,
+                "suite_manifest_sha256": manifest["manifest_sha256"],
+            },
         },
         "contract_sha256": "2" * 64,
         "results": {
