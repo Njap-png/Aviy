@@ -9,10 +9,16 @@ import hashlib
 import json
 import math
 import re
+from pathlib import Path
 from typing import Any
 
 from aviy.evaluation.capability import validate_capability_report
+from aviy.evaluation.operator_trust import load_operator_trust_roots
 from aviy.evaluation.statistics import validate_statistical_report
+from aviy.evaluation.trusted_evidence import (
+    verify_evaluation_evidence,
+    verify_training_evidence,
+)
 
 GAP_REGISTER_FORMAT = "aviy-capability-gap-register-v1"
 RESEARCH_PROGRAM_FORMAT = "aviy-research-program-set-v1"
@@ -76,41 +82,72 @@ def _finite_rate(value: object, field: str) -> float:
     return result
 
 
-def _execution_verified(report: dict[str, object]) -> None:
-    contract = _object(report.get("contract"), "capability report contract")
-    training = _object(contract.get("training_provenance"), "training provenance")
-    evaluation = _object(
-        contract.get("evaluation_dataset_verification"), "evaluation verification"
+def _execution_verified(
+    report: dict[str, object],
+    context: dict[str, object],
+) -> None:
+    """Reverify signed receipts and live approvals for this exact report."""
+    required = {
+        "trust_roots_path", "repository_root", "training_evidence_path",
+        "evaluation_evidence_path", "training_approval", "training_scope",
+        "tokenizer_approval", "tokenizer_scope",
+    }
+    if set(context) != required:
+        raise PermissionError("Independent evidence-verification context is incomplete")
+    for key in (
+        "trust_roots_path", "repository_root", "training_evidence_path",
+        "evaluation_evidence_path",
+    ):
+        value = context[key]
+        if not isinstance(value, (str, Path)) or not str(value).strip():
+            raise PermissionError(f"Evidence-verification path {key} is invalid")
+    roots = load_operator_trust_roots(
+        context["trust_roots_path"],
+        repository_root=context["repository_root"],
     )
+    contract = _object(report.get("contract"), "capability report contract")
+    model = _object(contract.get("model"), "model provenance")
     results = _object(report.get("results"), "benchmark results")
-    training_evidence_hash = training.get("evidence_sha256")
-    evaluation_evidence_hash = evaluation.get("evidence_sha256")
+    dataset = _object(contract.get("evaluation_dataset"), "evaluation dataset")
+    artifact = {
+        "artifact_manifest_sha256": model.get("artifact_manifest_sha256"),
+        "model_config_sha256": model.get("model_config_sha256"),
+        "file_sha256": {
+            "model.pt": model.get("model_sha256"),
+            "tokenizer.json": model.get("tokenizer_sha256"),
+        },
+    }
+    training = verify_training_evidence(
+        context["training_evidence_path"],
+        trust_roots=roots,
+        artifact=artifact,
+        training_approval=context["training_approval"],
+        training_scope=context["training_scope"],
+        tokenizer_approval=context["tokenizer_approval"],
+        tokenizer_scope=context["tokenizer_scope"],
+    )
+    outputs = results.get("outputs")
+    if not isinstance(outputs, list):
+        raise PermissionError("Capability benchmark case outputs are missing")
+    case_ids: list[str] = []
+    for output in outputs:
+        item = _object(output, "benchmark case output")
+        case_ids.append(_text(item.get("case_id"), "benchmark case id"))
+    evaluation = verify_evaluation_evidence(
+        context["evaluation_evidence_path"],
+        trust_roots=roots,
+        suite_content_sha256=_text(
+            dataset.get("suite_content_sha256"), "suite content fingerprint"
+        ),
+        case_ids=case_ids,
+    )
     if (
-        training.get("status") != "verified"
-        or training.get("capability_execution_permitted") is not True
-        or training.get("m7_training_approval_verified") is not True
-        or training.get("m7_tokenizer_approval_verified") is not True
-        or not isinstance(training_evidence_hash, str)
-        or not _SHA256.fullmatch(training_evidence_hash)
-        or not isinstance(training.get("signer_key_id"), str)
-        or not training["signer_key_id"].strip()
-        or not isinstance(training.get("training_run_id"), str)
-        or not training["training_run_id"].strip()
-        or not isinstance(training.get("training_approval_id"), str)
-        or not training["training_approval_id"].strip()
-        or not isinstance(training.get("tokenizer_approval_id"), str)
-        or not training["tokenizer_approval_id"].strip()
-        or evaluation.get("status") != "verified"
-        or evaluation.get("capability_execution_permitted") is not True
-        or not isinstance(evaluation_evidence_hash, str)
-        or not _SHA256.fullmatch(evaluation_evidence_hash)
-        or not isinstance(evaluation.get("signer_key_id"), str)
-        or not evaluation["signer_key_id"].strip()
-        or evaluation.get("case_count") != results.get("cases")
+        contract.get("training_provenance") != training
+        or contract.get("evaluation_dataset_verification") != evaluation
     ):
         raise PermissionError(
-            "Capability evidence requires verified signed training and evaluation "
-            "evidence summaries with matching approval and case provenance"
+            "Capability report provenance summaries do not match independently "
+            "verified signed evidence and live approvals"
         )
 
 
@@ -125,6 +162,7 @@ def build_capability_gap_register(
     capability_reports: list[dict[str, object]],
     *,
     minimum_score_rates: dict[str, float],
+    evidence_contexts: dict[str, dict[str, object]] | None = None,
     unmeasured_dimensions: dict[str, str] | None = None,
     infrastructure_blockers: list[str] | None = None,
     statistical_comparisons: list[dict[str, object]] | None = None,
@@ -154,15 +192,23 @@ def build_capability_gap_register(
     if not isinstance(comparisons, list):
         raise TypeError("statistical_comparisons must be a list")
 
+    contexts = {} if evidence_contexts is None else evidence_contexts
+    if not isinstance(contexts, dict):
+        raise TypeError("evidence_contexts must be an object keyed by report fingerprint")
     reports_by_fingerprint: dict[str, dict[str, object]] = {}
     for report in capability_reports:
         if not isinstance(report, dict):
             raise TypeError("Each capability report must be an object")
         validate_capability_report(report)
-        _execution_verified(report)
         fingerprint = _report_identity(report)
         if fingerprint in reports_by_fingerprint:
             raise ValueError("Duplicate capability report fingerprint")
+        context = contexts.get(fingerprint)
+        if not isinstance(context, dict):
+            raise PermissionError(
+                "Each capability report requires an independent evidence-verification context"
+            )
+        _execution_verified(report, context)
         reports_by_fingerprint[fingerprint] = report
 
     comparison_records: list[dict[str, object]] = []
@@ -175,8 +221,6 @@ def build_capability_gap_register(
         statistical = _object(item["report"], "statistical report")
         validate_capability_report(baseline)
         validate_capability_report(candidate)
-        _execution_verified(baseline)
-        _execution_verified(candidate)
         validate_statistical_report(
             statistical,
             _object(baseline.get("results"), "baseline results"),
