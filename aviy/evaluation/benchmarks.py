@@ -195,6 +195,12 @@ def validate_benchmark_result(report: dict[str, object]) -> None:
         raise ValueError("Benchmark result schema or format is invalid")
     if not isinstance(report["suite"], str) or not report["suite"].strip():
         raise ValueError("Benchmark suite name is invalid")
+    suite_digest = report["suite_sha256"]
+    if not isinstance(suite_digest, str) or len(suite_digest) != 64 or any(char not in "0123456789abcdef" for char in suite_digest):
+        raise ValueError("Benchmark suite fingerprint is invalid")
+    if not isinstance(report["comparison_context"], dict):
+        raise ValueError("Benchmark comparison context must be an object")
+    _canonical(report["comparison_context"])
     if isinstance(report["seed"], bool) or not isinstance(report["seed"], int) or report["seed"] < 0:
         raise ValueError("Benchmark seed is invalid")
     count = report["cases"]
@@ -212,6 +218,8 @@ def validate_benchmark_result(report: dict[str, object]) -> None:
             raise ValueError("Benchmark case output values are invalid")
         if not isinstance(item["repeat_predictions"], list) or not item["repeat_predictions"] or any(not isinstance(value, str) for value in item["repeat_predictions"]):
             raise ValueError("Benchmark repeat predictions are invalid")
+        if len(item["repeat_predictions"]) != report["repeatability_runs"]:
+            raise ValueError("Benchmark repeat prediction count is inconsistent")
         ids.add(case_id)
     _finite_rate(report["score_rate"], "score_rate")
     _finite_rate(report["repeatability"], "repeatability")
@@ -236,6 +244,26 @@ def validate_benchmark_result(report: dict[str, object]) -> None:
             raise ValueError("Benchmark dimension case count is invalid")
         _finite_rate(metrics["score_rate"], "dimension score_rate")
         _finite_rate(metrics["repeatability"], "dimension repeatability")
+    output_scores = [bool(item["score"]) for item in outputs]
+    if sum(output_scores) / count != report["score_rate"]:
+        raise ValueError("Benchmark aggregate score rate is inconsistent")
+    dimension_counts: dict[str, int] = defaultdict(int)
+    dimension_scores: dict[str, list[bool]] = defaultdict(list)
+    dimension_repeats: dict[str, list[bool]] = defaultdict(list)
+    for item in outputs:
+        dimension = str(item["dimension"])
+        dimension_counts[dimension] += 1
+        dimension_scores[dimension].append(bool(item["score"]))
+        dimension_repeats[dimension].append(bool(item["repeatable"]))
+    if set(dimensions) != set(dimension_counts):
+        raise ValueError("Benchmark dimension coverage is inconsistent")
+    for dimension, metrics in dimensions.items():
+        if (
+            metrics["cases"] != dimension_counts[dimension]
+            or metrics["score_rate"] != sum(dimension_scores[dimension]) / dimension_counts[dimension]
+            or metrics["repeatability"] != sum(dimension_repeats[dimension]) / dimension_counts[dimension]
+        ):
+            raise ValueError("Benchmark dimension aggregates are inconsistent")
     deterministic = {key: report[key] for key in (
         "format", "suite", "suite_sha256", "comparison_context", "seed", "scorer", "cases", "score_rate",
         "repeatability", "repeatability_runs", "dimensions", "outputs",
