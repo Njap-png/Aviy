@@ -1,0 +1,152 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from aviy.evaluation.operator_benchmark import (
+    SCOPE_FORMAT,
+    SUITE_FORMAT,
+    _write_report_atomically,
+    load_approval_scope,
+    load_benchmark_suite,
+)
+
+
+def _write_external(tmp_path: Path, name: str, value: dict[str, object]) -> Path:
+    operator = tmp_path / "operator"
+    operator.mkdir(exist_ok=True)
+    path = operator / name
+    path.write_text(json.dumps(value), encoding="utf-8")
+    return path
+
+
+def _suite_document() -> dict[str, object]:
+    return {
+        "format": SUITE_FORMAT,
+        "version": 1,
+        "name": "synthetic-smoke",
+        "language": "en",
+        "cases": [{
+            "case_id": "case-1",
+            "dimension": "knowledge_accuracy",
+            "prompt": "Synthetic prompt",
+            "expected": "Synthetic answer",
+        }],
+    }
+
+
+def _scope_document(stage: str) -> dict[str, object]:
+    digest = "a" * 64
+    return {
+        "format": SCOPE_FORMAT,
+        "version": 1,
+        "scope": {
+            "stage": stage,
+            "dataset_fingerprint": digest,
+            "source_registry_fingerprint": digest,
+            "corpus_manifest_fingerprint": digest,
+            "tokenizer_fingerprint": digest if stage == "base_pretraining" else None,
+            "training_configuration_fingerprint": digest,
+        },
+    }
+
+
+def test_load_benchmark_suite_accepts_external_english_focused_suite(tmp_path: Path) -> None:
+    repository = tmp_path / "repo"
+    repository.mkdir()
+    path = _write_external(tmp_path, "suite.json", _suite_document())
+
+    suite = load_benchmark_suite(path, repository_root=repository)
+
+    assert suite.name == "synthetic-smoke"
+    assert len(suite.cases) == 1
+    assert suite.cases[0].case_id == "case-1"
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        lambda doc: doc.update({"unexpected": True}),
+        lambda doc: doc.update({"version": 2}),
+        lambda doc: doc.update({"language": "sw"}),
+        lambda doc: doc.update({"cases": []}),
+        lambda doc: doc["cases"].append(dict(doc["cases"][0])),
+    ],
+)
+def test_load_benchmark_suite_rejects_invalid_or_unsupported_documents(
+    tmp_path: Path, mutation
+) -> None:
+    repository = tmp_path / "repo"
+    repository.mkdir()
+    document = _suite_document()
+    mutation(document)
+    path = _write_external(tmp_path, "suite.json", document)
+
+    with pytest.raises((ValueError, PermissionError)):
+        load_benchmark_suite(path, repository_root=repository)
+
+
+def test_load_benchmark_suite_rejects_repository_local_file(tmp_path: Path) -> None:
+    repository = tmp_path / "repo"
+    repository.mkdir()
+    path = repository / "suite.json"
+    path.write_text(json.dumps(_suite_document()), encoding="utf-8")
+
+    with pytest.raises(PermissionError, match="outside the repository"):
+        load_benchmark_suite(path, repository_root=repository)
+
+
+@pytest.mark.parametrize(
+    ("stage", "expected"),
+    [
+        ("base_pretraining", "base_pretraining"),
+        ("tokenizer_training", "tokenizer_training"),
+    ],
+)
+def test_load_approval_scope_requires_exact_stage_and_digests(
+    tmp_path: Path, stage: str, expected: str
+) -> None:
+    repository = tmp_path / "repo"
+    repository.mkdir()
+    path = _write_external(tmp_path, "scope.json", _scope_document(stage))
+
+    scope = load_approval_scope(
+        path, expected_stage=expected, repository_root=repository
+    )
+
+    assert scope.stage == expected
+
+
+def test_load_approval_scope_rejects_wrong_stage_and_bad_digest(tmp_path: Path) -> None:
+    repository = tmp_path / "repo"
+    repository.mkdir()
+    wrong_stage = _write_external(
+        tmp_path, "wrong-stage.json", _scope_document("tokenizer_training")
+    )
+    with pytest.raises(PermissionError, match="stage"):
+        load_approval_scope(
+            wrong_stage, expected_stage="base_pretraining", repository_root=repository
+        )
+
+    invalid = _scope_document("base_pretraining")
+    invalid["scope"]["dataset_fingerprint"] = "not-a-digest"
+    bad_digest = _write_external(tmp_path, "bad-digest.json", invalid)
+    with pytest.raises(ValueError, match="dataset_fingerprint"):
+        load_approval_scope(
+            bad_digest, expected_stage="base_pretraining", repository_root=repository
+        )
+
+
+def test_write_report_atomically_refuses_overwrite_and_serializes_stably(
+    tmp_path: Path,
+) -> None:
+    destination = tmp_path / "report.json"
+    report = {"format": "synthetic-test-only", "value": 1}
+
+    _write_report_atomically(report, destination)
+
+    assert json.loads(destination.read_text(encoding="utf-8")) == report
+    with pytest.raises(FileExistsError):
+        _write_report_atomically(report, destination)
