@@ -17,6 +17,8 @@ Scorers are resolved by exact identifier and version. Unknown identifiers and ve
 
 Every contract carries an implementation SHA-256 fingerprint, metric name, interpretation, and limitations. Numeric scoring requires a non-empty explicit unit and a finite non-negative absolute tolerance. Both prediction and expected value must contain exactly one finite numeric value followed by that exact unit. It does not convert units, infer units, parse prose, or make semantic judgments.
 
+The operator CLI accepts `--scorer`, `--scorer-version`, `--scorer-unit`, and `--scorer-absolute-tolerance`. For example, `--scorer numeric_absolute_tolerance --scorer-version 1 --scorer-unit kg --scorer-absolute-tolerance 0.01` is valid only when every expected and predicted answer is one number followed by the exact unit `kg`. The selected scorer and its parameters are bound into the run contract and report. Unsupported scorer configurations are rejected before live operator authority is initialized.
+
 Exact match is deliberately narrow. It is not a reasoning, factuality, safety, calibration, or instruction-following score. The former duplicate `reliability` field is removed. Repeatability means agreement among repeated calls for the same case; it is not correctness, reliability, or general capability.
 
 ## Reproducible result reports
