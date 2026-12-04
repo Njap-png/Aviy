@@ -7,12 +7,12 @@ randomization tests. It does not turn synthetic fixtures into capability evidenc
 from __future__ import annotations
 
 import hashlib
+import inspect
 import itertools
 import json
 import math
 import random
-from collections.abc import Iterable
-from typing import Any
+from typing import cast
 
 from aviy.evaluation.benchmarks import validate_benchmark_result
 
@@ -118,7 +118,7 @@ def _validate_compatible_reports(
 ) -> tuple[dict[str, tuple[str, float]], dict[str, tuple[str, float]]]:
     validate_benchmark_result(baseline)
     validate_benchmark_result(candidate)
-    contract_keys = ("suite", "suite_sha256", "comparison_context", "seed", "scorer")
+    contract_keys = ("suite", "suite_sha256", "comparison_context", "seed", "scorer", "repeatability_runs")
     if any(baseline[key] != candidate[key] for key in contract_keys):
         raise ValueError("Statistical analysis requires compatible benchmark contracts")
     old_rows = _case_rows(baseline)
@@ -301,10 +301,10 @@ def validate_statistical_report(
         raise ValueError("Unsupported multiple-comparison method")
     expected = analyze_regression(
         baseline, candidate,
-        seed=config["seed"], bootstrap_resamples=config["bootstrap_resamples"],
-        confidence_level=config["confidence_level"], minimum_cases=config["minimum_cases"],
-        minimum_dimension_cases=config["minimum_dimension_cases"], alpha=config["alpha"],
-        practical_threshold=config["practical_threshold"], permutations=config["permutations"],
+        seed=cast(int, config["seed"]), bootstrap_resamples=cast(int, config["bootstrap_resamples"]),
+        confidence_level=cast(float, config["confidence_level"]), minimum_cases=cast(int, config["minimum_cases"]),
+        minimum_dimension_cases=cast(int, config["minimum_dimension_cases"]), alpha=cast(float, config["alpha"]),
+        practical_threshold=cast(float, config["practical_threshold"]), permutations=cast(int, config["permutations"]),
     )
     if report != expected:
         raise ValueError("Statistical report content or fingerprint mismatch")
