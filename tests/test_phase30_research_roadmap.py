@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+from typing import Any
 
 import pytest
 
@@ -12,16 +13,9 @@ import aviy.research.roadmap as roadmap
 _REAL_EXECUTION_VERIFIED = roadmap._execution_verified
 
 
-def _hash(value: object) -> str:
-    encoded = json.dumps(
-        value, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False
-    )
-    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
-
-
 def _fixture_report(
     report_id: str, *, dimensions: dict[str, dict[str, object]] | None = None
-) -> dict[str, object]:
+) -> dict[str, Any]:
     fingerprint = hashlib.sha256(report_id.encode()).hexdigest()
     return {
         "report_sha256": fingerprint,
@@ -66,7 +60,7 @@ def _allow_fixture_validation(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(roadmap, "_execution_verified", lambda report, context: None)
 
 
-def _proposal() -> dict[str, object]:
+def _proposal() -> dict[str, Any]:
     return {
         "program_id": "math-reasoning-study",
         "finding_ids": ["gap-" + "a" * 12 + "-mathematics"],
@@ -112,7 +106,10 @@ def test_no_detected_gap_is_scoped_and_not_generalized(
         [report], minimum_score_rates={"mathematics": 0.7}
     )
 
-    finding = register["findings"][0]
+    findings = register["findings"]
+    assert isinstance(findings, list)
+    finding = findings[0]
+    assert isinstance(finding, dict)
     assert finding["status"] == "no_detected_gap_within_measured_scope"
     assert "exact measured scope" in finding["scope_limit"]
 
@@ -127,7 +124,13 @@ def test_missing_evidence_is_insufficient_and_unmeasured_is_not_success(
         infrastructure_blockers=["No independently verified inference artifact."],
     )
 
-    statuses = {item["dimension"]: item["status"] for item in register["findings"]}
+    findings = register["findings"]
+    assert isinstance(findings, list)
+    statuses = {
+        item["dimension"]: item["status"]
+        for item in findings
+        if isinstance(item, dict)
+    }
     assert statuses["coding"] == "not_measured"
     assert statuses["overall"] == "insufficient_evidence"
     assert register["infrastructure_blockers"] == [
@@ -160,14 +163,18 @@ def test_gap_register_rejects_tampering_and_invalid_numeric_thresholds(
         [report], minimum_score_rates={"mathematics": 0.7}
     )
     tampered = copy.deepcopy(register)
-    tampered["findings"][0]["score_rate"] = 1.0
+    findings = tampered["findings"]
+    assert isinstance(findings, list)
+    first_finding = findings[0]
+    assert isinstance(first_finding, dict)
+    first_finding["score_rate"] = 1.0
     with pytest.raises(ValueError, match="fingerprint"):
         roadmap.validate_capability_gap_register(tampered)
 
     for invalid in (True, float("nan"), float("inf"), -0.1, 1.1):
         with pytest.raises((TypeError, ValueError)):
             roadmap.build_capability_gap_register(
-                [report], minimum_score_rates={"mathematics": invalid}
+                [report], minimum_score_rates={"mathematics": invalid}  # type: ignore[dict-item]
             )
 
 
@@ -222,9 +229,11 @@ def test_roadmap_is_deterministic_dependency_ordered_and_unapproved(
     )
 
     assert result == repeated
-    assert [item["program_id"] for item in result["sequence"]] == [
-        "first-research-step", "second-research-step"
-    ]
+    sequence = result["sequence"]
+    assert isinstance(sequence, list)
+    assert [
+        item["program_id"] for item in sequence if isinstance(item, dict)
+    ] == ["first-research-step", "second-research-step"]
     assert result["approval_status"] == "unapproved"
     assert result["adoption_status"] == "not_adopted"
     roadmap.validate_roadmap_proposal(result, register, programs)
