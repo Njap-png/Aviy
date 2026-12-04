@@ -178,7 +178,7 @@ def test_human_rubric_is_reference_only_in_this_increment() -> None:
 def test_non_finite_values_and_invalid_timestamps_are_rejected() -> None:
     fields = _fields()
     fields["input_contract"] = {"tolerance": float("nan")}
-    with pytest.raises(ValueError, match="non-canonical"):
+    with pytest.raises(ValueError, match="non-finite"):
         create_task_blueprint(fields)
 
     fields = _fields()
