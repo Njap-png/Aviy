@@ -37,7 +37,7 @@ from aviy.inference.runtime import (
 from aviy.models.base_model import BaseModelConfig
 from aviy.training.authorization import TrainingApprovalHandle, TrainingApprovalScope
 
-BENCHMARK_CONTRACT_FORMAT = "aviy-capability-benchmark-contract-v1"
+BENCHMARK_CONTRACT_FORMAT = "aviy-capability-benchmark-contract-v2"
 SUITE_MANIFEST_FORMAT = "aviy-benchmark-suite-v1"
 SCORER_ID = "normalized_exact_match"
 SCORER_VERSION = "1"
