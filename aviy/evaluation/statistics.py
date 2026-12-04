@@ -7,6 +7,7 @@ randomization tests. It does not turn synthetic fixtures into capability evidenc
 from __future__ import annotations
 
 import hashlib
+import inspect
 import itertools
 import json
 import math
@@ -109,6 +110,24 @@ def _holm_adjust(p_values: dict[str, float]) -> dict[str, float]:
     return adjusted
 
 
+def _implementation_fingerprint() -> str:
+    source = "\\n".join(
+        inspect.getsource(function)
+        for function in (
+            _quantile,
+            _bootstrap_interval,
+            _sign_flip_p_value,
+            _holm_adjust,
+            _case_rows,
+            _validate_compatible_reports,
+            _analysis_payload,
+        )
+    )
+    return hashlib.sha256(
+        (_ANALYSIS_IMPLEMENTATION + "\\n" + source).encode("utf-8")
+    ).hexdigest()
+
+
 def _case_rows(report: dict[str, object]) -> dict[str, tuple[str, float]]:
     outputs = report["outputs"]
     assert isinstance(outputs, list)
@@ -158,15 +177,19 @@ def _analysis_payload(
         raise ValueError("bootstrap_resamples must be an integer of at least 100")
     if isinstance(permutations, bool) or not isinstance(permutations, int) or permutations < 100:
         raise ValueError("permutations must be an integer of at least 100")
-    if not 0.0 < confidence_level < 1.0 or not math.isfinite(confidence_level):
+    if (
+        isinstance(confidence_level, bool)
+        or not math.isfinite(confidence_level)
+        or not 0.0 < confidence_level < 1.0
+    ):
         raise ValueError("confidence_level must be finite and between zero and one")
     if isinstance(minimum_cases, bool) or not isinstance(minimum_cases, int) or minimum_cases < 2:
         raise ValueError("minimum_cases must be an integer of at least two")
     if isinstance(minimum_dimension_cases, bool) or not isinstance(minimum_dimension_cases, int) or minimum_dimension_cases < 2:
         raise ValueError("minimum_dimension_cases must be an integer of at least two")
-    if not math.isfinite(alpha) or not 0.0 < alpha < 1.0:
+    if isinstance(alpha, bool) or not math.isfinite(alpha) or not 0.0 < alpha < 1.0:
         raise ValueError("alpha must be finite and between zero and one")
-    if not math.isfinite(practical_threshold) or practical_threshold < 0.0:
+    if isinstance(practical_threshold, bool) or not math.isfinite(practical_threshold) or practical_threshold < 0.0:
         raise ValueError("practical_threshold must be finite and non-negative")
 
     differences_by_dimension: dict[str, list[float]] = {}
@@ -231,9 +254,7 @@ def _analysis_payload(
     return {
         "format": STATISTICAL_REPORT_FORMAT,
         "method_version": STATISTICAL_METHOD_VERSION,
-        "implementation_sha256": hashlib.sha256(
-            _ANALYSIS_IMPLEMENTATION.encode("utf-8")
-        ).hexdigest(),
+        "implementation_sha256": _implementation_fingerprint(),
         "baseline_fingerprint": str(baseline["reproducibility_fingerprint"]),
         "candidate_fingerprint": str(candidate["reproducibility_fingerprint"]),
         "analysis_config": {
