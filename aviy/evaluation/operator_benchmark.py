@@ -8,13 +8,17 @@ import sqlite3
 import stat
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import typer
 
 from aviy.evaluation.benchmarks import BenchmarkCase, BenchmarkSuite
 from aviy.evaluation.operator_preflight import app
-from aviy.training.authorization import TrainingApprovalHandle, TrainingApprovalScope
+from aviy.training.authorization import (
+    TrainingApprovalHandle,
+    TrainingApprovalScope,
+    TrainingStage,
+)
 
 SUITE_FORMAT = "aviy-benchmark-suite-cases-v1"
 SCOPE_FORMAT = "aviy-training-approval-scope-v1"
@@ -84,7 +88,12 @@ def load_benchmark_suite(path: str | Path, *, repository_root: Path) -> Benchmar
             "case_id", "dimension", "prompt", "expected"
         )):
             raise TypeError("Benchmark suite case values must be strings")
-        cases.append(BenchmarkCase(**item))
+        cases.append(BenchmarkCase(
+            case_id=cast(str, item["case_id"]),
+            dimension=cast(str, item["dimension"]),
+            prompt=cast(str, item["prompt"]),
+            expected=cast(str, item["expected"]),
+        ))
     name = document.get("name")
     if not isinstance(name, str):
         raise TypeError("Benchmark suite name must be a string")
@@ -94,7 +103,7 @@ def load_benchmark_suite(path: str | Path, *, repository_root: Path) -> Benchmar
 
 
 def load_approval_scope(
-    path: str | Path, *, expected_stage: str, repository_root: Path
+    path: str | Path, *, expected_stage: TrainingStage, repository_root: Path
 ) -> TrainingApprovalScope:
     document = _read_external_json(
         path, repository_root=repository_root, description="Training approval scope"
@@ -134,7 +143,16 @@ def load_approval_scope(
         raise ValueError("Training approval scope tokenizer_fingerprint is invalid")
     if expected_stage == "base_pretraining" and tokenizer_fingerprint is None:
         raise ValueError("Base pretraining scope requires a tokenizer fingerprint")
-    return TrainingApprovalScope(**raw)
+    return TrainingApprovalScope(
+        stage=cast(TrainingStage, raw["stage"]),
+        dataset_fingerprint=cast(str, raw["dataset_fingerprint"]),
+        source_registry_fingerprint=cast(str, raw["source_registry_fingerprint"]),
+        corpus_manifest_fingerprint=cast(str, raw["corpus_manifest_fingerprint"]),
+        tokenizer_fingerprint=cast(str | None, raw["tokenizer_fingerprint"]),
+        training_configuration_fingerprint=cast(
+            str, raw["training_configuration_fingerprint"]
+        ),
+    )
 
 
 def _existing_path_from_env(name: str, default: str | None = None) -> Path:
@@ -149,7 +167,7 @@ def _existing_path_from_env(name: str, default: str | None = None) -> Path:
 
 def _make_live_authority(
     source_registry: Path, corpus_manifest: Path, repository_root: Path
-):
+) -> Any:
     from aviy.security.authentication import AuthenticationService
     from aviy.training.authorization import TrainingApprovalAuthority
 
@@ -295,12 +313,13 @@ def benchmark_command(
         if _inside(destination.resolve().parent, root):
             raise PermissionError("Benchmark reports must be written outside the repository")
         _write_report_atomically(report, destination)
+        results = report.get("results")
+        case_count = results.get("cases") if isinstance(results, dict) else None
         typer.echo(json.dumps({
             "status": "completed",
             "report_path": str(destination),
             "report_sha256": report.get("report_sha256"),
-            "case_count": report.get("results", {}).get("cases")
-            if isinstance(report.get("results"), dict) else None,
+            "case_count": case_count,
             "synthetic": False,
         }, sort_keys=True))
     except (
