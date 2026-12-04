@@ -209,8 +209,6 @@ def build_capability_gap_register(
             raise TypeError("Evidence-verification context must be an object")
         _execution_verified(report, context)
         reports_by_fingerprint[fingerprint] = report
-    if set(contexts) != set(reports_by_fingerprint):
-        raise ValueError("Evidence contexts must match the supplied report fingerprints exactly")
 
     comparison_records: list[dict[str, object]] = []
     for comparison in comparisons:
