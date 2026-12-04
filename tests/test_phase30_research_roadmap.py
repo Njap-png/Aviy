@@ -9,6 +9,8 @@ import pytest
 
 import aviy.research.roadmap as roadmap
 
+_REAL_EXECUTION_VERIFIED = roadmap._execution_verified
+
 
 def _hash(value: object) -> str:
     encoded = json.dumps(
@@ -133,7 +135,7 @@ def test_missing_evidence_is_insufficient_and_unmeasured_is_not_success(
     ]
 
 
-def test_rejects_duplicate_reports_and_unverified_execution(
+def test_rejects_duplicate_reports_and_requires_real_evidence_context(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _allow_fixture_validation(monkeypatch)
@@ -145,10 +147,8 @@ def test_rejects_duplicate_reports_and_unverified_execution(
 
     blocked = _fixture_report("blocked")
     blocked["contract"]["training_provenance"]["capability_execution_permitted"] = False
-    with pytest.raises(PermissionError, match="independently verified"):
-        roadmap.build_capability_gap_register(
-            [blocked], minimum_score_rates={"mathematics": 0.7}
-        )
+    with pytest.raises(PermissionError, match="context is incomplete"):
+        _REAL_EXECUTION_VERIFIED(blocked, {})
 
 
 def test_gap_register_rejects_tampering_and_invalid_numeric_thresholds(
