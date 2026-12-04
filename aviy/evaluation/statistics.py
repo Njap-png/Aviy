@@ -34,7 +34,7 @@ def _sha256(value: object) -> str:
 
 def _finite_float(value: object, *, field: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError(f"{field} must be a finite numeric value")
+        raise TypeError(f"{field} must be a finite numeric value")
     result = float(value)
     if not math.isfinite(result):
         raise ValueError(f"{field} must be a finite numeric value")
@@ -206,7 +206,7 @@ def _analysis_payload(
         for item in case_differences
     ]
     if len(all_differences) < minimum_cases:
-        raise ValueError("Operational minimum case floor not met")
+        raise ValueError("operational minimum case floor not met")
 
     dimensions: dict[str, dict[str, object]] = {}
     raw_p_values: dict[str, float] = {}
@@ -214,7 +214,7 @@ def _analysis_payload(
         differences = differences_by_dimension[dimension]
         if len(differences) < minimum_dimension_cases:
             raise ValueError(
-                f"Operational minimum case floor not met for dimension: {dimension}"
+                f"operational minimum case floor not met for dimension: {dimension}"
             )
         dimension_seed = seed + int(hashlib.sha256(dimension.encode("utf-8")).hexdigest()[:8], 16)
         low, high = _bootstrap_interval(
