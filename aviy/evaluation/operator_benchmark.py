@@ -232,9 +232,9 @@ def benchmark_command(
     corpus_manifest: Path = typer.Option(..., "--corpus-manifest"),  # noqa: B008
     output: Path = typer.Option(..., "--output"),  # noqa: B008
     repository_root: Path = typer.Option(Path.cwd(), "--repository-root"),  # noqa: B008
-    device: str = typer.Option("cpu", "--device"),
-    seed: int = typer.Option(42, "--seed", min=0),
-    repeatability_runs: int = typer.Option(1, "--repeatability-runs", min=1),
+    device: str = typer.Option("cpu", "--device"),  # noqa: B008
+    seed: int = typer.Option(42, "--seed", min=0),  # noqa: B008
+    repeatability_runs: int = typer.Option(1, "--repeatability-runs", min=1),  # noqa: B008
 ) -> None:
     """Run a benchmark only after every independent evidence and approval gate verifies."""
     try:
