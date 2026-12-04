@@ -93,11 +93,11 @@ def build_operator_preflight(
 
 @app.command("preflight")
 def preflight_command(
-    artifact_directory: Path = typer.Option(..., "--artifact", exists=False),
-    trust_roots_path: Path = typer.Option(..., "--trust-roots", exists=False),
-    repository_root: Path = typer.Option(Path.cwd(), "--repository-root"),
-    training_evidence_path: Path | None = typer.Option(None, "--training-evidence"),
-    evaluation_evidence_path: Path | None = typer.Option(None, "--evaluation-evidence"),
+    artifact_directory: Path = typer.Option(..., "--artifact", exists=False),  # noqa: B008
+    trust_roots_path: Path = typer.Option(..., "--trust-roots", exists=False),  # noqa: B008
+    repository_root: Path = typer.Option(Path.cwd(), "--repository-root"),  # noqa: B008
+    training_evidence_path: Path | None = typer.Option(None, "--training-evidence"),  # noqa: B008
+    evaluation_evidence_path: Path | None = typer.Option(None, "--evaluation-evidence"),  # noqa: B008
 ) -> None:
     """Report artifact/config/evidence readiness without authorizing execution."""
     report = build_operator_preflight(
