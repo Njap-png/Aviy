@@ -350,7 +350,10 @@ def benchmark_command(
         authority = _make_live_authority(source_registry, corpus_manifest, root)
         training_handle = TrainingApprovalHandle(authority, training_approval_id)
         tokenizer_handle = TrainingApprovalHandle(authority, tokenizer_approval_id)
-        from aviy.evaluation.capability import run_inference_benchmark
+        from aviy.evaluation.capability import (
+            run_inference_benchmark,
+            validate_capability_report,
+        )
 
         report = run_inference_benchmark(
             artifact_path,
@@ -368,6 +371,7 @@ def benchmark_command(
             tokenizer_approval=tokenizer_handle,
             tokenizer_scope=tokenizer_scope,
         )
+        validate_capability_report(report)
         _write_report_atomically(report, destination)
         results = report.get("results")
         case_count = results.get("cases") if isinstance(results, dict) else None
