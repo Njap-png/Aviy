@@ -292,3 +292,49 @@ def test_signature_tampering_is_rejected(tmp_path: Path) -> None:
         from aviy.evaluation.trusted_evidence import _verify_envelope
         envelope, _ = __import__("aviy.evaluation.trusted_evidence", fromlist=["_read_evidence"])._read_evidence(evidence)
         _verify_envelope(envelope, trust_roots=roots, required_role="training_auditor")
+
+
+
+def test_evaluation_evidence_optionally_binds_measurement_manifest(
+    tmp_path: Path,
+) -> None:
+    key = Ed25519PrivateKey.generate()
+    payload = {
+        "suite_content_sha256": "1" * 64,
+        "suite_manifest_sha256": "2" * 64,
+        "source_rights_verified": True,
+        "cases": [{
+            "case_id": "case-1",
+            "record_rights_verified": True,
+            "provenance_complete": True,
+            "eligible": True,
+            "evidence_reference": "synthetic://rights/1",
+        }],
+        "expires_at": _expiry(),
+    }
+    evidence = tmp_path / "evaluation-manifest-bound.json"
+    public_key = _signed_file(evidence, payload, key)
+    roots = {
+        "synthetic-test-key": {
+            "role": "dataset_rights_reviewer",
+            "public_key": public_key,
+        }
+    }
+
+    result = verify_evaluation_evidence(
+        evidence,
+        trust_roots=roots,
+        suite_content_sha256="1" * 64,
+        case_ids=["case-1"],
+        suite_manifest_sha256="2" * 64,
+    )
+    assert result["suite_manifest_sha256"] == "2" * 64
+
+    with pytest.raises(PermissionError, match="does_not_match_complete_suite"):
+        verify_evaluation_evidence(
+            evidence,
+            trust_roots=roots,
+            suite_content_sha256="1" * 64,
+            case_ids=["case-1"],
+            suite_manifest_sha256="3" * 64,
+        )
