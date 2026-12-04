@@ -178,10 +178,17 @@ def create_measurement_admission(
     from aviy.research.roadmap import _execution_verified
 
     validate_capability_report(capability_report)
-    _cross_bind_reports(measurement_report, manifest, capability_report)
-    # Reuse Batch 7's existing verifier: it reloads operator trust roots,
-    # verifies signed training/evaluation evidence, and rechecks live M7 scopes.
-    _execution_verified(capability_report, evidence_context)
+    try:
+        _cross_bind_reports(measurement_report, manifest, capability_report)
+        # Reuse Batch 7's existing verifier: it reloads operator trust roots,
+        # verifies signed training/evaluation evidence, and rechecks live M7 scopes.
+        _execution_verified(capability_report, evidence_context)
+    except (PermissionError, TypeError, ValueError):
+        return _hold(
+            measurement_report,
+            manifest,
+            ["batch7_cross_binding_or_evidence_verification_failed"],
+        )
 
     contract = _object(capability_report["contract"], "capability report contract")
     training = _object(contract["training_provenance"], "training provenance")
@@ -264,10 +271,16 @@ def validate_measurement_admission(admission: dict[str, Any]) -> None:
         if admission["blockers"] != []:
             raise ValueError("Eligible admission cannot contain blockers")
         evidence = admission["verified_evidence_sha256"]
-        if not isinstance(evidence, list) or len(evidence) != 2:
-            raise ValueError("Eligible admission requires both evidence fingerprints")
+        if (
+            not isinstance(evidence, list)
+            or len(evidence) != 2
+            or len(set(evidence)) != 2
+        ):
+            raise ValueError("Eligible admission requires both distinct evidence fingerprints")
         for item in evidence:
             _digest(item, "verified evidence fingerprint")
+    if not admission["limitations"]:
+        raise ValueError("Measurement admission requires explicit limitations")
     for field in ("blockers", "limitations"):
         values = admission[field]
         if not isinstance(values, list) or any(
