@@ -39,6 +39,9 @@ line-length = 88
 target-version = "py312"
 extend-exclude = ["backups/**", "reports/**"]
 
+[tool.pyright]
+exclude = ["backups/**", "reports/**"]
+
 [project.scripts]
 aviy = "aviy.cli.main:app"
 
