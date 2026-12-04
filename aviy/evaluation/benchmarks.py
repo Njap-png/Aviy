@@ -256,9 +256,13 @@ def validate_benchmark_result(report: dict[str, object]) -> None:
         _finite_rate(metrics["score_rate"], "dimension score_rate")
         _finite_rate(metrics["repeatability"], "dimension repeatability")
     output_scores = [bool(item["score"]) for item in outputs]
+    output_repeatability = [bool(item["repeatable"]) for item in outputs]
     aggregate_score_rate = _finite_rate(report["score_rate"], "score_rate")
+    aggregate_repeatability = _finite_rate(report["repeatability"], "repeatability")
     if sum(output_scores) / count != aggregate_score_rate:
         raise ValueError("Benchmark aggregate score rate is inconsistent")
+    if sum(output_repeatability) / count != aggregate_repeatability:
+        raise ValueError("Benchmark aggregate repeatability is inconsistent")
     dimension_counts: dict[str, int] = defaultdict(int)
     dimension_scores: dict[str, list[bool]] = defaultdict(list)
     dimension_repeats: dict[str, list[bool]] = defaultdict(list)
@@ -283,7 +287,13 @@ def validate_benchmark_result(report: dict[str, object]) -> None:
         "repeatability", "repeatability_runs", "dimensions", "outputs",
     )}
     expected = hashlib.sha256(_canonical(deterministic).encode("utf-8")).hexdigest()
-    if report["reproducibility_fingerprint"] != expected:
+    declared_fingerprint = report["reproducibility_fingerprint"]
+    if (
+        not isinstance(declared_fingerprint, str)
+        or len(declared_fingerprint) != 64
+        or any(char not in "0123456789abcdef" for char in declared_fingerprint)
+        or declared_fingerprint != expected
+    ):
         raise ValueError("Benchmark reproducibility fingerprint mismatch")
 
 
