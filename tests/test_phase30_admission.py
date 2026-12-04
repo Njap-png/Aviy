@@ -345,7 +345,7 @@ def test_matching_legacy_report_reuses_batch7_verifier(
     validate_measurement_admission(admission)
 
 
-def test_mismatched_legacy_case_outcome_is_rejected(
+def test_mismatched_legacy_case_outcome_remains_on_hold(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from aviy.evaluation import capability
@@ -357,14 +357,18 @@ def test_mismatched_legacy_case_outcome_is_rejected(
     monkeypatch.setattr(capability, "validate_capability_report", lambda value: None)
     monkeypatch.setattr(roadmap, "_execution_verified", lambda value, context: None)
 
-    with pytest.raises(PermissionError, match="case outcomes"):
-        create_measurement_admission(
-            report,
-            manifest,
-            blueprints,
-            capability_report=legacy,
-            evidence_context=_evidence_context(),
-        )
+    admission = create_measurement_admission(
+        report,
+        manifest,
+        blueprints,
+        capability_report=legacy,
+        evidence_context=_evidence_context(),
+    )
+
+    assert admission["status"] == "HOLD"
+    assert admission["blockers"] == [
+        "batch7_cross_binding_or_evidence_verification_failed"
+    ]
 
 
 def test_admission_hash_tampering_and_approved_status_are_rejected() -> None:
