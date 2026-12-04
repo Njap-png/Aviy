@@ -46,9 +46,11 @@ The threshold is an operator-declared assessment criterion, not a universal trut
 not something inferred from benchmark data. Scores below the threshold are recorded as
 `observed_gap`; scores meeting it are recorded only as
 `no_detected_gap_within_measured_scope`. The latter is not a general capability claim.
-Dimensions absent from reports can be recorded as `not_measured`; an empty evidence
-set produces `insufficient_evidence`. Infrastructure blockers are stored separately
-from model-performance findings.
+Dimensions absent from reports or lacking a declared threshold are recorded as
+`not_measured`; an empty evidence set produces `insufficient_evidence`. Every
+infrastructure blocker is also represented as an `insufficient_evidence` finding
+with a stable ID, separately from model-performance findings. Research proposals must
+cover every `observed_gap` and every infrastructure-blocker finding.
 
 Optional paired comparisons must include baseline and candidate capability reports
 already present in the same register input, plus a Batch 6 statistical report. The
