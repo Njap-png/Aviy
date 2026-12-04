@@ -73,17 +73,6 @@ def _validate_fingerprint(document: dict[str, Any], field: str) -> None:
         raise ValueError(f"{field} fingerprint mismatch")
 
 
-def _validate_header(document: dict[str, Any], *, format_name: str,
-                     fields: set[str], fingerprint_field: str) -> None:
-    _object(document, fields, format_name)
-    if document["format"] != format_name or document["version"] != _VERSION:
-        raise ValueError(f"Unsupported {format_name} format or version")
-    _id(document["record_id"] if "record_id" in fields else document.get(
-        "rubric_id", document.get("protocol_id", "")
-    ), "record identifier")
-    _validate_fingerprint(document, fingerprint_field)
-
-
 def create_rubric(fields: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(fields, dict):
         raise TypeError("Rubric fields must be an object")
@@ -312,23 +301,27 @@ def validate_review_record(record: dict[str, Any], rubric: dict[str, Any]) -> No
     _validate_fingerprint(record, "record_sha256")
 
 
-def create_adjudication(fields: dict[str, Any]) -> dict[str, Any]:
+def create_adjudication(
+    fields: dict[str, Any], rubric: dict[str, Any] | None = None
+) -> dict[str, Any]:
     if not isinstance(fields, dict):
         raise TypeError("Adjudication fields must be an object")
     if "adjudication_sha256" in fields:
         raise ValueError("Do not supply adjudication_sha256 when creating adjudication")
     result = dict(fields)
     result["adjudication_sha256"] = _fingerprint(result, "adjudication_sha256")
-    validate_adjudication(result)
+    validate_adjudication(result, rubric)
     return result
 
 
-def validate_adjudication(adjudication: dict[str, Any]) -> None:
+def validate_adjudication(
+    adjudication: dict[str, Any], rubric: dict[str, Any] | None = None
+) -> None:
     fields = {
         "format", "version", "adjudication_id", "task_id", "task_revision", "case_id",
         "rubric_id", "rubric_revision", "independent_review_refs",
-        "task_author_identity_ref", "adjudicator_identity_evidence_ref",
-        "adjudicator_scope_ref", "rationale_ref", "resolution",
+        "task_author_pseudonym_ref", "adjudicator_pseudonym_ref",
+        "adjudicator_identity_evidence_ref", "adjudicator_scope_ref", "rationale_ref", "resolution",
         "adjudicated_ratings", "created_at", "adjudication_sha256",
     }
     _object(adjudication, fields, "adjudication")
@@ -345,10 +338,11 @@ def validate_adjudication(adjudication: dict[str, Any]) -> None:
             or any(not isinstance(ref, str) or not ref.strip() for ref in reviews)
             or len(set(reviews)) != len(reviews)):
         raise ValueError("adjudication requires at least two unique independent review references")
-    for field in ("task_author_identity_ref", "adjudicator_identity_evidence_ref",
-                  "adjudicator_scope_ref", "rationale_ref"):
+    for field in ("task_author_pseudonym_ref", "adjudicator_pseudonym_ref",
+                  "adjudicator_identity_evidence_ref", "adjudicator_scope_ref",
+                  "rationale_ref"):
         _text(adjudication[field], field)
-    if adjudication["task_author_identity_ref"] == adjudication["adjudicator_identity_evidence_ref"]:
+    if adjudication["task_author_pseudonym_ref"] == adjudication["adjudicator_pseudonym_ref"]:
         raise ValueError("task author cannot adjudicate their own disputed task")
     resolution = adjudication["resolution"]
     if resolution not in {"resolved", "unresolved", "returned_to_hold"}:
@@ -370,5 +364,19 @@ def validate_adjudication(adjudication: dict[str, Any]) -> None:
         score = rating["score"]
         if isinstance(score, bool) or not isinstance(score, int):
             raise ValueError("adjudicated score must be an integer")
+    if rubric is not None:
+        validate_rubric(rubric)
+        if (adjudication["rubric_id"] != rubric["rubric_id"]
+                or adjudication["rubric_revision"] != rubric["revision"]):
+            raise ValueError("adjudication rubric identity does not match supplied rubric")
+        rubric_criteria = {item["criterion_id"]: item for item in rubric["criteria"]}
+        if resolution == "resolved" and seen != set(rubric_criteria):
+            raise ValueError("resolved adjudication must rate every rubric criterion")
+        for rating in ratings:
+            criterion = rubric_criteria.get(rating["criterion_id"])
+            if criterion is None:
+                raise ValueError("adjudicated criterion is not present in the rubric")
+            if not criterion["scale_min"] <= rating["score"] <= criterion["scale_max"]:
+                raise ValueError("adjudicated score is outside the rubric scale")
     _timestamp(adjudication["created_at"], "created_at")
     _validate_fingerprint(adjudication, "adjudication_sha256")
