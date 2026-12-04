@@ -190,7 +190,7 @@ def test_research_programs_must_cover_infrastructure_blockers(
     roadmap.validate_research_program_set(programs, register)
 
     uncovered = _proposal()
-    uncovered["finding_ids"] = [_first_finding_id(register)]
+    uncovered["finding_ids"] = ["insufficient-evidence"]
     with pytest.raises(ValueError, match="every observed gap and infrastructure blocker"):
         roadmap.build_research_program_set(register, [uncovered])
 
