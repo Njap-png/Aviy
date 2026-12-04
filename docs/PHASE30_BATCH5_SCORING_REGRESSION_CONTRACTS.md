@@ -31,7 +31,7 @@ Benchmark result format is `aviy-benchmark-v2`. Its deterministic fingerprint bi
 - aggregate and per-dimension score and repeatability metrics;
 - optional model, generation, and runtime comparison context.
 
-Elapsed time and throughput are observational fields and are deliberately excluded from deterministic fingerprints. Report validation rejects unknown/missing fields, duplicate case IDs, case-count mismatches, inconsistent aggregates, non-finite metrics, malformed scorer contracts, and fingerprint mismatches. The capability report envelope is versioned as `aviy-capability-benchmark-report-v2` and separately binds its run contract and report content.
+Elapsed time and throughput are observational fields and are deliberately excluded from deterministic fingerprints. Report validation rejects unknown/missing fields, duplicate case IDs, case-count mismatches, inconsistent aggregates, non-finite metrics, malformed scorer contracts, and fingerprint mismatches. The run contract is versioned as `aviy-capability-benchmark-contract-v2`, and the capability report envelope is versioned as `aviy-capability-benchmark-report-v2` and separately binds its run contract and report content.
 
 A SHA-256 fingerprint detects accidental or unauthorized content changes when compared with a trusted recorded digest; it is not a digital signature and does not establish who produced a report.
 
