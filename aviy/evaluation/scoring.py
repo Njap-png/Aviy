@@ -17,7 +17,7 @@ from typing import Callable
 from aviy.evaluation.benchmarks import normalize_for_comparison
 
 _NUMERIC_VALUE = re.compile(
-    r"^([+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?)\\s+([A-Za-z][A-Za-z0-9_./%-]*)$"
+    r"^([+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)\s+([A-Za-z][A-Za-z0-9_./%-]*)$"
 )
 
 
@@ -106,7 +106,10 @@ def get_scorer_contract(
                 "Measures normalized string agreement only",
                 "Does not establish reasoning, factuality, safety, calibration, or instruction-following quality",
             ),
-            implementation_sha256=_fingerprint(function, "normalized_exact_match:v1"),
+            implementation_sha256=_fingerprint(
+                function,
+                "normalized_exact_match:v1\\n" + inspect.getsource(normalize_for_comparison),
+            ),
         )
     if scorer_id == "numeric_absolute_tolerance" and version == "1":
         if not isinstance(unit, str) or not unit.strip():
