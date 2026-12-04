@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from aviy.training.authorization import TrainingStage
 from aviy.evaluation.operator_benchmark import (
     SCOPE_FORMAT,
     SUITE_FORMAT,
@@ -60,7 +61,7 @@ def _duplicate_case(document: dict[str, object]) -> None:
     cases.append(dict(cases[0]))
 
 
-def _scope_document(stage: str) -> dict[str, object]:
+def _scope_document(stage: TrainingStage) -> dict[str, object]:
     digest = "a" * 64
     return {
         "format": SCOPE_FORMAT,
@@ -129,7 +130,7 @@ def test_load_benchmark_suite_rejects_repository_local_file(tmp_path: Path) -> N
     ],
 )
 def test_load_approval_scope_requires_exact_stage_and_digests(
-    tmp_path: Path, stage: str, expected: str
+    tmp_path: Path, stage: TrainingStage, expected: TrainingStage
 ) -> None:
     repository = tmp_path / "repo"
     repository.mkdir()
