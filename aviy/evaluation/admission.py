@@ -147,6 +147,18 @@ def create_measurement_admission(
         blockers.append("synthetic_report_not_admissible")
     if measurement_report["run_status"] != "completed":
         blockers.append("measurement_run_not_completed")
+    if manifest.get("status") != "eligible_for_external_review":
+        blockers.append("suite_manifest_not_eligible_for_external_review")
+    review_fields = (
+        "contamination_review", "rights_review", "provenance_review",
+        "authorship_review", "privacy_review",
+    )
+    if any(
+        isinstance(manifest.get(field), dict)
+        and manifest[field].get("status") == "HOLD"
+        for field in review_fields
+    ):
+        blockers.append("suite_review_has_hold_disposition")
     if any(row["outcome"] != "scored" for row in measurement_report["cases"]):
         blockers.append("batch7_legacy_contract_cannot_represent_all_case_outcomes")
     if blockers:
