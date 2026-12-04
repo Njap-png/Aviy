@@ -31,6 +31,15 @@ def _sha256(value: object) -> str:
     return hashlib.sha256(_canonical(value).encode("utf-8")).hexdigest()
 
 
+def _finite_float(value: object, *, field: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{field} must be a finite numeric value")
+    result = float(value)
+    if not math.isfinite(result):
+        raise ValueError(f"{field} must be a finite numeric value")
+    return result
+
+
 def _quantile(values: list[float], probability: float) -> float:
     ordered = sorted(values)
     position = (len(ordered) - 1) * probability
@@ -170,7 +179,8 @@ def _analysis_payload(
             "case_id": case_id, "dimension": dimension, "score_rate_change": difference,
         })
     all_differences = [
-        float(item["score_rate_change"]) for item in case_differences
+        _finite_float(item["score_rate_change"], field="score_rate_change")
+        for item in case_differences
     ]
     if len(all_differences) < minimum_cases:
         raise ValueError("Operational minimum case floor not met")
@@ -214,7 +224,9 @@ def _analysis_payload(
         metrics["holm_adjusted_p_value"] = adjusted_p
         metrics["statistically_significant"] = adjusted_p <= alpha
         metrics["practically_meaningful"] = (
-            abs(float(metrics["score_rate_change"])) >= practical_threshold
+            abs(_finite_float(
+                metrics["score_rate_change"], field="score_rate_change"
+            )) >= practical_threshold
         )
     return {
         "format": STATISTICAL_REPORT_FORMAT,
