@@ -9,7 +9,6 @@ performs no I/O, model loading, inference, network access, or execution.
 from __future__ import annotations
 
 import hashlib
-import math
 import re
 from datetime import datetime
 from typing import Any
@@ -36,7 +35,7 @@ _REQUIRED_FIELDS = frozenset({
     "format", "version", "run_id", "created_at", "run_status", "synthetic",
     "suite_manifest_sha256", "suite_id", "suite_revision", "task_blueprints",
     "run_contract_sha256", "model_evidence", "generation_boundary", "cases",
-    "outcome_counts", "denominator", "metrics", "human_review", "limitations",
+    "outcome_counts", "coverage", "denominator", "metrics", "human_review", "limitations",
     "supported_claims", "prohibited_claims", "blockers", "report_sha256",
 })
 _TERMINAL_PENDING = frozenset({
@@ -144,6 +143,26 @@ def _expected_outcome_counts(rows: list[dict[str, Any]]) -> dict[str, int]:
     for row in rows:
         counts[row["outcome"]] += 1
     return counts
+
+
+def _expected_coverage(rows: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    dimensions: dict[str, list[int]] = {}
+    strata: dict[str, list[int]] = {}
+    for row in rows:
+        for key, label in ((dimensions, row["dimension"]), (strata, row["stratum"])):
+            counts = key.setdefault(label, [0, 0])
+            counts[0] += 1
+            counts[1] += int(row["outcome"] == "scored")
+    return {
+        "by_dimension": [
+            {"dimension": key, "manifest_cases": value[0], "scored_cases": value[1]}
+            for key, value in sorted(dimensions.items())
+        ],
+        "by_stratum": [
+            {"stratum": key, "manifest_cases": value[0], "scored_cases": value[1]}
+            for key, value in sorted(strata.items())
+        ],
+    }
 
 
 def _expected_metrics(
@@ -257,11 +276,10 @@ def _validate_case_rows(
             raise ValueError(f"Unsupported case outcome: {outcome}")
         score = row["score"]
         if outcome == "scored":
-            if contract["kind"] == "deterministic":
-                if not isinstance(score, bool):
-                    raise ValueError("Deterministic scored outcomes require a boolean score")
-            elif score is not None:
-                raise ValueError("Human-rubric scores are not admitted by report v1")
+            if contract["kind"] != "deterministic":
+                raise ValueError("Human-rubric scored outcomes are not admitted by report v1")
+            if not isinstance(score, bool):
+                raise ValueError("Deterministic scored outcomes require a boolean score")
         elif score is not None:
             raise ValueError("A score cannot be attached to an unscored terminal outcome")
         if run_status == "blocked" and (score is not None or outcome != "missing"):
@@ -284,6 +302,8 @@ def _validate_case_rows(
         validated.append(row)
     if seen != set(manifest_cases):
         raise ValueError("Report is missing manifest case IDs")
+    if [row["case_id"] for row in validated] != list(manifest_cases):
+        raise ValueError("Report case order does not match manifest order")
     return validated
 
 
@@ -351,6 +371,12 @@ def validate_measurement_report(
     for outcome in _OUTCOME_ORDER:
         if _count(declared_counts[outcome], f"outcome_counts.{outcome}") != counts[outcome]:
             raise ValueError("Outcome counts do not match case rows")
+    coverage = _object(
+        report["coverage"], frozenset({"by_dimension", "by_stratum"}), "coverage"
+    )
+    expected_coverage = _expected_coverage(rows)
+    if coverage != expected_coverage:
+        raise ValueError("Dimension/stratum coverage does not match case outcomes")
     denominator = _object(
         report["denominator"],
         frozenset({"definition", "manifest_cases", "scored_cases", "missing_data_policy"}),
