@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -37,6 +38,28 @@ def _suite_document() -> dict[str, object]:
     }
 
 
+def _add_unknown_field(document: dict[str, object]) -> None:
+    document["unexpected"] = True
+
+
+def _change_version(document: dict[str, object]) -> None:
+    document["version"] = 2
+
+
+def _change_language(document: dict[str, object]) -> None:
+    document["language"] = "sw"
+
+
+def _empty_cases(document: dict[str, object]) -> None:
+    document["cases"] = []
+
+
+def _duplicate_case(document: dict[str, object]) -> None:
+    cases = document["cases"]
+    assert isinstance(cases, list)
+    cases.append(dict(cases[0]))
+
+
 def _scope_document(stage: str) -> dict[str, object]:
     digest = "a" * 64
     return {
@@ -68,15 +91,15 @@ def test_load_benchmark_suite_accepts_external_english_focused_suite(tmp_path: P
 @pytest.mark.parametrize(
     "mutation",
     [
-        lambda doc: doc.update({"unexpected": True}),
-        lambda doc: doc.update({"version": 2}),
-        lambda doc: doc.update({"language": "sw"}),
-        lambda doc: doc.update({"cases": []}),
-        lambda doc: doc["cases"].append(dict(doc["cases"][0])),
+        _add_unknown_field,
+        _change_version,
+        _change_language,
+        _empty_cases,
+        _duplicate_case,
     ],
 )
 def test_load_benchmark_suite_rejects_invalid_or_unsupported_documents(
-    tmp_path: Path, mutation
+    tmp_path: Path, mutation: Callable[[dict[str, object]], None]
 ) -> None:
     repository = tmp_path / "repo"
     repository.mkdir()
@@ -131,7 +154,9 @@ def test_load_approval_scope_rejects_wrong_stage_and_bad_digest(tmp_path: Path) 
         )
 
     invalid = _scope_document("base_pretraining")
-    invalid["scope"]["dataset_fingerprint"] = "not-a-digest"
+    invalid_scope = invalid["scope"]
+    assert isinstance(invalid_scope, dict)
+    invalid_scope["dataset_fingerprint"] = "not-a-digest"
     bad_digest = _write_external(tmp_path, "bad-digest.json", invalid)
     with pytest.raises(ValueError, match="dataset_fingerprint"):
         load_approval_scope(
