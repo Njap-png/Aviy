@@ -13,10 +13,8 @@ from typing import Any
 import typer
 
 from aviy.evaluation.operator_preflight import app
-from aviy.evaluation.trusted_evidence import TrainingApprovalHandle
-from aviy.evaluation.capability import run_inference_benchmark
 from aviy.evaluation.benchmarks import BenchmarkCase, BenchmarkSuite
-from aviy.training.authorization import TrainingApprovalScope
+from aviy.training.authorization import TrainingApprovalHandle, TrainingApprovalScope
 
 SUITE_FORMAT = "aviy-benchmark-suite-cases-v1"
 SCOPE_FORMAT = "aviy-training-approval-scope-v1"
@@ -253,6 +251,8 @@ def benchmark_command(
         authority = _make_live_authority(source_registry, corpus_manifest)
         training_handle = TrainingApprovalHandle(authority, training_approval_id)
         tokenizer_handle = TrainingApprovalHandle(authority, tokenizer_approval_id)
+        from aviy.evaluation.capability import run_inference_benchmark
+
         report = run_inference_benchmark(
             artifact,
             suite,
