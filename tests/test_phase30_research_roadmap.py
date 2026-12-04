@@ -1,0 +1,248 @@
+"""Synthetic software-contract tests; fixtures are never capability evidence."""
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+
+import pytest
+
+import aviy.research.roadmap as roadmap
+
+
+def _hash(value: object) -> str:
+    encoded = json.dumps(
+        value, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+    )
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _fixture_report(
+    report_id: str, *, dimensions: dict[str, dict[str, object]] | None = None
+) -> dict[str, object]:
+    fingerprint = hashlib.sha256(report_id.encode()).hexdigest()
+    return {
+        "report_sha256": fingerprint,
+        "synthetic": True,
+        "contract": {
+            "training_provenance": {"capability_execution_permitted": True},
+            "evaluation_dataset_verification": {"capability_execution_permitted": True},
+            "model": {"model_sha256": "a" * 64},
+        },
+        "results": {
+            "suite": "fixture-suite",
+            "scorer": {"id": "fixture-scorer"},
+            "dimensions": dimensions or {
+                "mathematics": {"cases": 10, "score_rate": 0.4}
+            },
+            "reproducibility_fingerprint": "b" * 64,
+        },
+    }
+
+
+def _allow_fixture_validation(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The builder receives explicitly synthetic fixtures only in these unit tests.
+    monkeypatch.setattr(roadmap, "validate_capability_report", lambda report: None)
+    monkeypatch.setattr(roadmap, "validate_statistical_report", lambda *args: None)
+
+
+def _proposal() -> dict[str, object]:
+    return {
+        "program_id": "math-reasoning-study",
+        "finding_ids": ["gap-" + "a" * 12 + "-mathematics"],
+        "objective": "Investigate the measured mathematics score gap.",
+        "hypothesis": "A bounded reasoning intervention may improve this measured score.",
+        "prerequisites": ["A separately approved evaluation plan."],
+        "method": "Run a preregistered, isolated comparison after approval.",
+        "success_criteria": "Candidate exceeds the declared threshold on the same suite.",
+        "failure_criteria": "Candidate does not meet the declared threshold.",
+        "risk": "A narrow suite may not represent broader mathematical ability.",
+        "effort": "medium",
+        "stop_conditions": ["Stop if evaluation rights or provenance become uncertain."],
+    }
+
+
+def test_gap_register_is_deterministic_and_thresholds_are_explicit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _allow_fixture_validation(monkeypatch)
+    report = _fixture_report("fixture-a")
+    register = roadmap.build_capability_gap_register(
+        [report], minimum_score_rates={"mathematics": 0.7}
+    )
+    repeated = roadmap.build_capability_gap_register(
+        [report], minimum_score_rates={"mathematics": 0.7}
+    )
+
+    assert register == repeated
+    assert register["findings"][0]["status"] == "observed_gap"
+    assert register["findings"][0]["minimum_score_rate"] == 0.7
+    roadmap.validate_capability_gap_register(register)
+
+
+def test_no_detected_gap_is_scoped_and_not_generalized(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _allow_fixture_validation(monkeypatch)
+    report = _fixture_report(
+        "fixture-b",
+        dimensions={"mathematics": {"cases": 10, "score_rate": 0.8}},
+    )
+    register = roadmap.build_capability_gap_register(
+        [report], minimum_score_rates={"mathematics": 0.7}
+    )
+
+    finding = register["findings"][0]
+    assert finding["status"] == "no_detected_gap_within_measured_scope"
+    assert "exact measured scope" in finding["scope_limit"]
+
+
+def test_missing_evidence_is_insufficient_and_unmeasured_is_not_success(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _allow_fixture_validation(monkeypatch)
+    register = roadmap.build_capability_gap_register(
+        [], minimum_score_rates={"mathematics": 0.7},
+        unmeasured_dimensions={"coding": "No verified coding suite is available."},
+        infrastructure_blockers=["No independently verified inference artifact."],
+    )
+
+    statuses = {item["dimension"]: item["status"] for item in register["findings"]}
+    assert statuses["coding"] == "not_measured"
+    assert statuses["overall"] == "insufficient_evidence"
+    assert register["infrastructure_blockers"] == [
+        "No independently verified inference artifact."
+    ]
+
+
+def test_rejects_duplicate_reports_and_unverified_execution(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _allow_fixture_validation(monkeypatch)
+    report = _fixture_report("duplicate")
+    with pytest.raises(ValueError, match="Duplicate"):
+        roadmap.build_capability_gap_register(
+            [report, report], minimum_score_rates={"mathematics": 0.7}
+        )
+
+    blocked = _fixture_report("blocked")
+    blocked["contract"]["training_provenance"]["capability_execution_permitted"] = False
+    with pytest.raises(PermissionError, match="independently verified"):
+        roadmap.build_capability_gap_register(
+            [blocked], minimum_score_rates={"mathematics": 0.7}
+        )
+
+
+def test_gap_register_rejects_tampering_and_invalid_numeric_thresholds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _allow_fixture_validation(monkeypatch)
+    report = _fixture_report("tamper")
+    register = roadmap.build_capability_gap_register(
+        [report], minimum_score_rates={"mathematics": 0.7}
+    )
+    tampered = copy.deepcopy(register)
+    tampered["findings"][0]["score_rate"] = 1.0
+    with pytest.raises(ValueError, match="fingerprint"):
+        roadmap.validate_capability_gap_register(tampered)
+
+    for invalid in (True, float("nan"), float("inf"), -0.1, 1.1):
+        with pytest.raises((TypeError, ValueError)):
+            roadmap.build_capability_gap_register(
+                [report], minimum_score_rates={"mathematics": invalid}
+            )
+
+
+def test_research_programs_bind_findings_and_require_falsifiable_criteria(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _allow_fixture_validation(monkeypatch)
+    report = _fixture_report("programs")
+    register = roadmap.build_capability_gap_register(
+        [report], minimum_score_rates={"mathematics": 0.7}
+    )
+    proposal = _proposal()
+    proposal["finding_ids"] = [register["findings"][0]["id"]]
+    programs = roadmap.build_research_program_set(register, [proposal])
+    roadmap.validate_research_program_set(programs, register)
+
+    stale = copy.deepcopy(programs)
+    stale["gap_register_sha256"] = "0" * 64
+    with pytest.raises(ValueError, match="stale"):
+        roadmap.validate_research_program_set(stale, register)
+
+    invalid = dict(proposal)
+    invalid["unsupported_claim"] = "measured improvement"
+    with pytest.raises(ValueError, match="schema"):
+        roadmap.build_research_program_set(register, [invalid])
+
+
+def test_roadmap_is_deterministic_dependency_ordered_and_unapproved(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _allow_fixture_validation(monkeypatch)
+    report = _fixture_report("roadmap")
+    register = roadmap.build_capability_gap_register(
+        [report], minimum_score_rates={"mathematics": 0.7}
+    )
+    proposal = _proposal()
+    proposal["finding_ids"] = [register["findings"][0]["id"]]
+    first = dict(proposal)
+    first["program_id"] = "first-research-step"
+    second = dict(proposal)
+    second["program_id"] = "second-research-step"
+    programs = roadmap.build_research_program_set(register, [second, first])
+    dependencies = {"second-research-step": ["first-research-step"]}
+
+    result = roadmap.build_roadmap_proposal(
+        register, programs, dependencies=dependencies,
+        deferred_items=["Broad general-reasoning claims pending evidence."],
+    )
+    repeated = roadmap.build_roadmap_proposal(
+        register, programs, dependencies=dependencies,
+        deferred_items=["Broad general-reasoning claims pending evidence."],
+    )
+
+    assert result == repeated
+    assert [item["program_id"] for item in result["sequence"]] == [
+        "first-research-step", "second-research-step"
+    ]
+    assert result["approval_status"] == "unapproved"
+    assert result["adoption_status"] == "not_adopted"
+    roadmap.validate_roadmap_proposal(result, register, programs)
+
+
+def test_roadmap_rejects_cycles_unknown_dependencies_and_tampering(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _allow_fixture_validation(monkeypatch)
+    report = _fixture_report("roadmap-invalid")
+    register = roadmap.build_capability_gap_register(
+        [report], minimum_score_rates={"mathematics": 0.7}
+    )
+    proposal = _proposal()
+    proposal["finding_ids"] = [register["findings"][0]["id"]]
+    first = dict(proposal)
+    first["program_id"] = "first-research-step"
+    second = dict(proposal)
+    second["program_id"] = "second-research-step"
+    programs = roadmap.build_research_program_set(register, [first, second])
+
+    with pytest.raises(ValueError, match="cycle"):
+        roadmap.build_roadmap_proposal(
+            register, programs,
+            dependencies={
+                "first-research-step": ["second-research-step"],
+                "second-research-step": ["first-research-step"],
+            },
+        )
+    with pytest.raises(ValueError, match="unknown"):
+        roadmap.build_roadmap_proposal(
+            register, programs, dependencies={"first-research-step": ["missing-program"]}
+        )
+
+    result = roadmap.build_roadmap_proposal(register, programs)
+    tampered = copy.deepcopy(result)
+    tampered["approval_status"] = "approved"
+    with pytest.raises(ValueError, match="content or fingerprint"):
+        roadmap.validate_roadmap_proposal(tampered, register, programs)
