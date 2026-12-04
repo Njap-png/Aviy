@@ -1,6 +1,6 @@
 # Phase 30 Batch 8 — implementation record
 
-**Status:** implementation candidate; local verification pending  
+**Status:** implementation complete; isolated verification passed  
 **Scope:** pure, metadata-only composition of the Batch 8 contracts  
 **Branch:** `phase30-b8-suite-integration`
 
@@ -42,4 +42,19 @@ Required bundle fields are strict. Optional report/admission artifacts are repre
 
 ## Verification record
 
-Pending. The candidate must pass focused bundle and Batch 8 regression tests, full Ruff, full Pyright, full pytest, and `git diff --check` in a clean isolated worktree before this record is finalized.
+Verified in the isolated worktree `C:\\Users\\ADMIN\\Documents\\Aviy-Phase30-B8-Suite-Integration-Verification`.
+
+- Base commit: `039dd34246c2215648c15fcb3816ac2e3f87f8c9`
+- Verified implementation head: `a4002313461b1648142d8efbd96a74706775657b`
+- Changed-file scope: exactly `aviy/evaluation/bundle.py`, `tests/test_phase30_bundle.py`, and this implementation record.
+- Focused Ruff: passed.
+- Focused Batch 8 regression tests: **92 passed, 1 skipped**.
+- Full Ruff: passed.
+- Full Pyright: **0 errors, 0 warnings, 0 informations**. Pyright printed a non-fatal notice that the isolated worktree has no local `.venv` subdirectory; the configured Pyright executable completed successfully.
+- Full pytest: **1,046 passed, 8 skipped** in 316.40 seconds.
+- `git diff --check`: passed.
+- Worktree after the implementation correction commit: clean.
+- The two rubric-reference type guards raise `TypeError` for invalid types; missing rubric revisions continue to raise `ValueError`.
+- No protected corpus records, training authorization state, M7 authorization mechanisms, or trust roots were changed.
+
+All verification commands completed successfully before the implementation correction was committed and pushed. The documentation update itself is a record-only change; the final branch head will be checked again before opening the pull request.
