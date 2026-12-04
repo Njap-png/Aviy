@@ -291,6 +291,15 @@ def test_bundle_rejects_adjudication_that_does_not_preserve_source_reviews() -> 
         create_evaluation_bundle(fields)
 
 
+def test_bundle_rejects_case_stratum_mismatch_with_task_revision() -> None:
+    fields = _bundle_fields()
+    fields["suite_manifest"]["cases"][0]["stratum"] = "different_stratum"
+    _rehash(fields["suite_manifest"], "manifest_sha256")
+
+    with pytest.raises(ValueError, match="dimension/stratum"):
+        create_evaluation_bundle(fields)
+
+
 def test_bundle_rejects_missing_review_protocol_binding() -> None:
     fields = _bundle_fields()
     fields["review_protocol_bindings"] = []
