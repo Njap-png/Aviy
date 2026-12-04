@@ -294,17 +294,17 @@ def benchmark_command(
     trust_roots: Path = typer.Option(..., "--trust-roots"),  # noqa: B008
     training_evidence: Path = typer.Option(..., "--training-evidence"),  # noqa: B008
     evaluation_evidence: Path = typer.Option(..., "--evaluation-evidence"),  # noqa: B008
-    training_approval_id: str = typer.Option(..., "--training-approval-id"),  # noqa: B008
-    tokenizer_approval_id: str = typer.Option(..., "--tokenizer-approval-id"),  # noqa: B008
+    training_approval_id: str = typer.Option(..., "--training-approval-id"),
+    tokenizer_approval_id: str = typer.Option(..., "--tokenizer-approval-id"),
     training_scope_path: Path = typer.Option(..., "--training-scope"),  # noqa: B008
     tokenizer_scope_path: Path = typer.Option(..., "--tokenizer-scope"),  # noqa: B008
     source_registry: Path = typer.Option(..., "--source-registry"),  # noqa: B008
     corpus_manifest: Path = typer.Option(..., "--corpus-manifest"),  # noqa: B008
     output: Path = typer.Option(..., "--output"),  # noqa: B008
     repository_root: Path = typer.Option(Path.cwd(), "--repository-root"),  # noqa: B008
-    device: str = typer.Option("cpu", "--device"),  # noqa: B008
-    seed: int = typer.Option(42, "--seed", min=0),  # noqa: B008
-    repeatability_runs: int = typer.Option(1, "--repeatability-runs", min=1),  # noqa: B008
+    device: str = typer.Option("cpu", "--device"),
+    seed: int = typer.Option(42, "--seed", min=0),
+    repeatability_runs: int = typer.Option(1, "--repeatability-runs", min=1),
 ) -> None:
     """Run a benchmark only after every independent evidence and approval gate verifies."""
     try:
