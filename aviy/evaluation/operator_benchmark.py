@@ -160,9 +160,12 @@ def _existing_path_from_env(name: str, default: str | None = None) -> Path:
     if not raw:
         raise PermissionError(f"Required operator setting {name} is missing")
     path = Path(raw).expanduser().absolute()
-    if not path.exists() or path.is_symlink():
+    if (
+        not path.exists()
+        or any(part.is_symlink() for part in (path, *path.parents))
+    ):
         raise PermissionError(f"Required operator setting {name} is unavailable")
-    return path
+    return path.resolve(strict=True)
 
 
 def _make_live_authority(
@@ -176,6 +179,18 @@ def _make_live_authority(
         raise PermissionError("AVIY_TOKEN_SIGNING_KEY is not configured")
     if not os.environ.get("AVIY_TRAINING_APPROVAL_SIGNING_KEY"):
         raise PermissionError("AVIY_TRAINING_APPROVAL_SIGNING_KEY is not configured")
+    for description, configured_path in (
+        ("Source registry", source_registry),
+        ("Corpus manifest", corpus_manifest),
+    ):
+        if (
+            not configured_path.is_absolute()
+            or any(part.is_symlink() for part in (configured_path, *configured_path.parents))
+            or not configured_path.is_file()
+        ):
+            raise PermissionError(f"{description} must be an existing regular file")
+    source_registry = source_registry.resolve(strict=True)
+    corpus_manifest = corpus_manifest.resolve(strict=True)
     roster_path = _existing_path_from_env("AVIY_TRAINING_APPROVER_ROSTER")
     evidence_root = _existing_path_from_env("AVIY_TRAINING_EVIDENCE_ROOT")
     audit_head = _existing_path_from_env("AVIY_TRAINING_APPROVAL_AUDIT_HEAD")
@@ -186,6 +201,15 @@ def _make_live_authority(
     candidate_root = _existing_path_from_env(
         "AVIY_TRAINING_CANDIDATE_ROOT", "data/candidate_reviews"
     )
+    if (
+        not roster_path.is_file()
+        or not evidence_root.is_dir()
+        or not audit_head.is_file()
+        or not auth_db.is_file()
+        or not approval_db.is_file()
+        or not candidate_root.is_dir()
+    ):
+        raise PermissionError("Existing operator files, databases, and directories are required")
     for description, operator_path in (
         ("Approver roster", roster_path),
         ("Training evidence root", evidence_root),
@@ -212,7 +236,7 @@ def _make_live_authority(
         audit_head=audit_head,
         candidate_root=candidate_root,
         source_registry_store_root=(
-            Path(os.environ["AVIY_SOURCE_REGISTRY_STORE_ROOT"])
+            _existing_path_from_env("AVIY_SOURCE_REGISTRY_STORE_ROOT")
             if os.environ.get("AVIY_SOURCE_REGISTRY_STORE_ROOT") else None
         ),
     )
