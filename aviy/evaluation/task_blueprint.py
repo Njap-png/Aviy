@@ -138,12 +138,12 @@ def _require_object(
     return value
 
 
-def _validate_timestamp(value: object, field: str) -> None:
+def _validate_timestamp(value: object, field: str) -> datetime:
     timestamp = _require_text(value, field)
     if _UTC_TIMESTAMP_PATTERN.fullmatch(timestamp) is None:
         raise ValueError(f"{field} must be a UTC RFC 3339 timestamp ending in Z")
     try:
-        datetime.fromisoformat(timestamp[:-1] + "+00:00")
+        return datetime.fromisoformat(timestamp[:-1] + "+00:00")
     except ValueError as exc:
         raise ValueError(f"{field} is not a valid UTC timestamp") from exc
 
@@ -317,9 +317,9 @@ def validate_task_blueprint(blueprint: dict[str, Any]) -> None:
         _require_text(blueprint[field], field)
     for field in ("limitations", "supported_claims", "prohibited_claims"):
         _require_string_list(blueprint[field], field)
-    _validate_timestamp(blueprint["created_at"], "created_at")
-    _validate_timestamp(blueprint["updated_at"], "updated_at")
-    if blueprint["updated_at"] < blueprint["created_at"]:
+    created_at = _validate_timestamp(blueprint["created_at"], "created_at")
+    updated_at = _validate_timestamp(blueprint["updated_at"], "updated_at")
+    if updated_at < created_at:
         raise ValueError("updated_at cannot precede created_at")
     declared = blueprint["blueprint_sha256"]
     if not isinstance(declared, str) or _SHA256_PATTERN.fullmatch(declared) is None:
