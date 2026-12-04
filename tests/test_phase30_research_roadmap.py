@@ -224,7 +224,7 @@ def test_gap_register_rejects_tampering_and_invalid_numeric_thresholds(
     assert isinstance(findings, list)
     first_finding = findings[0]
     assert isinstance(first_finding, dict)
-    first_finding["score_rate"] = 1.0
+    first_finding["suite"] = "tampered-suite"
     with pytest.raises(ValueError, match="fingerprint"):
         roadmap.validate_capability_gap_register(tampered)
 
