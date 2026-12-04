@@ -313,7 +313,9 @@ def compare_regression(
         old_metrics, new_metrics = old_dimensions[dimension], new_dimensions[dimension]
         if not isinstance(old_metrics, dict) or not isinstance(new_metrics, dict) or old_metrics["cases"] != new_metrics["cases"]:
             raise ValueError("Baseline and candidate dimension case counts are incompatible")
-        dimension_changes[dimension] = float(new_metrics["score_rate"]) - float(old_metrics["score_rate"])
+        old_dimension_rate = _finite_rate(old_metrics["score_rate"], "baseline dimension score_rate")
+        new_dimension_rate = _finite_rate(new_metrics["score_rate"], "candidate dimension score_rate")
+        dimension_changes[str(dimension)] = new_dimension_rate - old_dimension_rate
     drop = old - new
     return {
         "passed": new >= minimum_score_rate and drop <= maximum_drop,
