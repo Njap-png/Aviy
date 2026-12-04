@@ -238,12 +238,19 @@ def build_capability_gap_register(
             "reason": reason_text,
         })
 
-    if not findings:
+    if not reports_by_fingerprint:
         findings.append({
             "id": "insufficient-evidence",
             "dimension": "overall",
             "status": "insufficient_evidence",
             "reason": "No independently verified capability benchmark reports were supplied.",
+        })
+    elif not findings:
+        findings.append({
+            "id": "insufficient-evidence",
+            "dimension": "overall",
+            "status": "insufficient_evidence",
+            "reason": "No benchmark dimensions matched the declared assessment criteria.",
         })
 
     payload: dict[str, object] = {
@@ -330,7 +337,11 @@ def validate_capability_gap_register(register: dict[str, object]) -> None:
             _text(finding["dimension"], "finding dimension")
             _text(finding["reason"], "finding reason")
     _string_list(register["infrastructure_blockers"], "infrastructure_blockers", allow_empty=True)
-    _string_list(register["capability_report_sha256"], "capability_report_sha256", allow_empty=True)
+    report_fingerprints = _string_list(
+        register["capability_report_sha256"], "capability_report_sha256", allow_empty=True
+    )
+    if any(not _SHA256.fullmatch(value) for value in report_fingerprints):
+        raise ValueError("Capability report fingerprint list is invalid")
     _string_list(register["limitations"], "limitations")
     threshold_policy = _object(register["threshold_policy"], "threshold policy")
     if set(threshold_policy) != {"minimum_score_rates", "meaning"}:
@@ -340,8 +351,30 @@ def validate_capability_gap_register(register: dict[str, object]) -> None:
     for dimension, value in declared_thresholds.items():
         _text(dimension, "threshold dimension")
         _finite_rate(value, f"threshold for {dimension}")
-    if not isinstance(register["statistical_comparisons"], list):
+    statistical_comparisons = register["statistical_comparisons"]
+    if not isinstance(statistical_comparisons, list):
         raise ValueError("Statistical comparisons must be a list")
+    for comparison_value in statistical_comparisons:
+        comparison = _object(comparison_value, "statistical comparison record")
+        expected_comparison_fields = {
+            "baseline_report_sha256", "candidate_report_sha256",
+            "statistical_report_sha256", "baseline_fingerprint",
+            "candidate_fingerprint", "overall", "dimensions", "interpretation",
+        }
+        if set(comparison) != expected_comparison_fields:
+            raise ValueError("Statistical comparison record schema is invalid")
+        for key in (
+            "baseline_report_sha256", "candidate_report_sha256",
+            "statistical_report_sha256", "baseline_fingerprint", "candidate_fingerprint",
+        ):
+            if not isinstance(comparison[key], str) or not _SHA256.fullmatch(comparison[key]):
+                raise ValueError(f"Statistical comparison {key} is invalid")
+        _object(comparison["overall"], "statistical overall result")
+        _object(comparison["dimensions"], "statistical dimension results")
+        _text(comparison["interpretation"], "statistical interpretation")
+    register_hash = register["register_sha256"]
+    if not isinstance(register_hash, str) or not _SHA256.fullmatch(register_hash):
+        raise ValueError("Capability gap register fingerprint is invalid")
     payload = {key: value for key, value in register.items() if key != "register_sha256"}
     if register["register_sha256"] != _digest(payload):
         raise ValueError("Capability gap register fingerprint mismatch")
