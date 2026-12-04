@@ -127,7 +127,9 @@ def validate_rubric(rubric: dict[str, Any]) -> None:
         if (isinstance(minimum, bool) or not isinstance(minimum, int)
                 or isinstance(maximum, bool) or not isinstance(maximum, int)
                 or minimum > maximum or maximum - minimum > 20):
-            raise ValueError("criterion scale must be an integer range of at most 21 points")
+            raise ValueError(
+                "criterion scale must be an integer range of at most 21 points"
+            )
         anchors = item["anchors"]
         if not isinstance(anchors, list):
             raise TypeError("criterion anchors must be a list")
@@ -140,7 +142,9 @@ def validate_rubric(rubric: dict[str, Any]) -> None:
             _text(anchor["description"], "anchor description")
             anchor_scores.append(score)
         if anchor_scores != list(range(minimum, maximum + 1)):
-            raise ValueError("anchors must define every permitted score in ascending order")
+            raise ValueError(
+                "anchors must define every permitted score in ascending order"
+            )
         if not isinstance(item["critical_failure"], bool):
             raise TypeError("critical_failure must be a boolean")
         if not isinstance(item["evidence_required"], bool):
@@ -157,7 +161,9 @@ def validate_rubric(rubric: dict[str, Any]) -> None:
         if mode == "weighted":
             if (isinstance(weight, bool) or not isinstance(weight, (int, float))
                     or not math.isfinite(weight) or weight < 0):
-                raise ValueError("weighted rubric criteria require finite non-negative weights")
+                raise ValueError(
+                    "weighted rubric criteria require finite non-negative weights"
+                )
             weights.append(float(weight))
         elif weight is not None:
             raise ValueError("unweighted rubric criteria must use null weights")
@@ -201,8 +207,10 @@ def validate_review_protocol(protocol: dict[str, Any]) -> None:
         raise ValueError("at least two independent reviewers are required")
     if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
         raise ValueError("assignment_seed must be a non-negative integer")
-    for field in ("disagreement_rule", "agreement_statistic", "agreement_assumptions",
-                  "missing_rating_policy", "blind_break_policy", "adjudicator_scope_ref"):
+    for field in (
+        "disagreement_rule", "agreement_statistic", "agreement_assumptions",
+        "missing_rating_policy", "blind_break_policy", "adjudicator_scope_ref",
+    ):
         _text(protocol[field], field)
     if protocol["missing_rating_policy"] not in {
         "retain_missing_and_report", "hold_case", "predeclared_exclusion"
@@ -215,7 +223,9 @@ def validate_review_protocol(protocol: dict[str, Any]) -> None:
     _validate_fingerprint(protocol, "protocol_sha256")
 
 
-def create_review_record(fields: dict[str, Any], rubric: dict[str, Any]) -> dict[str, Any]:
+def create_review_record(
+    fields: dict[str, Any], rubric: dict[str, Any]
+) -> dict[str, Any]:
     if not isinstance(fields, dict):
         raise TypeError("Review record fields must be an object")
     if "record_sha256" in fields:
@@ -245,7 +255,10 @@ def validate_review_record(record: dict[str, Any], rubric: dict[str, Any]) -> No
         value = record[field]
         if isinstance(value, bool) or not isinstance(value, int) or value < 1:
             raise ValueError(f"{field} must be a positive integer")
-    if record["rubric_id"] != rubric["rubric_id"] or record["rubric_revision"] != rubric["revision"]:
+    if (
+        record["rubric_id"] != rubric["rubric_id"]
+        or record["rubric_revision"] != rubric["revision"]
+    ):
         raise ValueError("review record rubric identity does not match supplied rubric")
     for field in ("reviewer_pseudonym_ref", "reviewer_identity_evidence_ref",
                   "reviewer_scope_ref"):
@@ -265,7 +278,9 @@ def validate_review_record(record: dict[str, Any], rubric: dict[str, Any]) -> No
     if conflict not in {"declared_clear", "conflict_declared", "unresolved"}:
         raise ValueError("Unsupported conflict status")
     if conflict == "declared_clear" and record["conflict_evidence_ref"] is not None:
-        raise ValueError("clear conflict status must not carry a conflict evidence reference")
+        raise ValueError(
+            "clear conflict status must not carry a conflict evidence reference"
+        )
     if conflict != "declared_clear":
         _text(record["conflict_evidence_ref"], "conflict_evidence_ref")
     state = record["completion_state"]
@@ -321,11 +336,15 @@ def validate_adjudication(
         "format", "version", "adjudication_id", "task_id", "task_revision", "case_id",
         "rubric_id", "rubric_revision", "independent_review_refs",
         "task_author_pseudonym_ref", "adjudicator_pseudonym_ref",
-        "adjudicator_identity_evidence_ref", "adjudicator_scope_ref", "rationale_ref", "resolution",
+        "adjudicator_identity_evidence_ref", "adjudicator_scope_ref",
+        "rationale_ref", "resolution",
         "adjudicated_ratings", "created_at", "adjudication_sha256",
     }
     _object(adjudication, fields, "adjudication")
-    if adjudication["format"] != ADJUDICATION_FORMAT or adjudication["version"] != _VERSION:
+    if (
+        adjudication["format"] != ADJUDICATION_FORMAT
+        or adjudication["version"] != _VERSION
+    ):
         raise ValueError("Unsupported adjudication format or version")
     for field in ("adjudication_id", "task_id", "case_id", "rubric_id"):
         _id(adjudication[field], field)
@@ -337,12 +356,17 @@ def validate_adjudication(
     if (not isinstance(reviews, list) or len(reviews) < 2
             or any(not isinstance(ref, str) or not ref.strip() for ref in reviews)
             or len(set(reviews)) != len(reviews)):
-        raise ValueError("adjudication requires at least two unique independent review references")
+        raise ValueError(
+            "adjudication requires at least two unique independent review references"
+        )
     for field in ("task_author_pseudonym_ref", "adjudicator_pseudonym_ref",
                   "adjudicator_identity_evidence_ref", "adjudicator_scope_ref",
                   "rationale_ref"):
         _text(adjudication[field], field)
-    if adjudication["task_author_pseudonym_ref"] == adjudication["adjudicator_pseudonym_ref"]:
+    if (
+        adjudication["task_author_pseudonym_ref"]
+        == adjudication["adjudicator_pseudonym_ref"]
+    ):
         raise ValueError("task author cannot adjudicate their own disputed task")
     resolution = adjudication["resolution"]
     if resolution not in {"resolved", "unresolved", "returned_to_hold"}:
@@ -353,7 +377,9 @@ def validate_adjudication(
     if resolution == "resolved" and not ratings:
         raise ValueError("resolved adjudication requires adjudicated ratings")
     if resolution != "resolved" and ratings:
-        raise ValueError("unresolved or HOLD adjudication must not contain final ratings")
+        raise ValueError(
+            "unresolved or HOLD adjudication must not contain final ratings"
+        )
     seen: set[str] = set()
     for rating in ratings:
         rating = _object(rating, {"criterion_id", "score"}, "adjudicated rating")
@@ -368,7 +394,9 @@ def validate_adjudication(
         validate_rubric(rubric)
         if (adjudication["rubric_id"] != rubric["rubric_id"]
                 or adjudication["rubric_revision"] != rubric["revision"]):
-            raise ValueError("adjudication rubric identity does not match supplied rubric")
+            raise ValueError(
+                "adjudication rubric identity does not match supplied rubric"
+            )
         rubric_criteria = {item["criterion_id"]: item for item in rubric["criteria"]}
         if resolution == "resolved" and seen != set(rubric_criteria):
             raise ValueError("resolved adjudication must rate every rubric criterion")
