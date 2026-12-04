@@ -136,9 +136,11 @@ def test_report_dimensions_without_thresholds_are_marked_not_measured(
     register = roadmap.build_capability_gap_register(
         [report], minimum_score_rates={"coding": 0.7}
     )
+    findings = register["findings"]
+    assert isinstance(findings, list)
     statuses = {
         item["dimension"]: item["status"]
-        for item in register["findings"]
+        for item in findings
         if isinstance(item, dict)
     }
     assert statuses["mathematics"] == "not_measured"
