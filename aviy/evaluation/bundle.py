@@ -112,22 +112,22 @@ def _validate_rubric_bindings(
         for item in manifest["measurement_contracts"]
     }
     human_task_keys: set[tuple[str, int]] = set()
+    referenced_rubric_keys: set[tuple[str, int]] = set()
     for task_key, blueprint in blueprint_map.items():
         scoring = blueprint["scoring_contract"]
         if scoring["kind"] != "human_rubric":
             continue
         human_task_keys.add(task_key)
-        rubric = rubric_map.get((scoring["rubric_ref"], 1))
-        if rubric is None:
-            candidates = [
-                value for (rubric_id, _), value in rubric_map.items()
-                if rubric_id == scoring["rubric_ref"]
-            ]
-            if len(candidates) != 1:
-                raise ValueError(
-                    "Human-rubric task must resolve to exactly one supplied rubric revision"
-                )
-            rubric = candidates[0]
+        candidates = [
+            (key, value) for key, value in rubric_map.items()
+            if key[0] == scoring["rubric_ref"]
+        ]
+        if len(candidates) != 1:
+            raise ValueError(
+                "Human-rubric task must resolve to exactly one supplied rubric revision"
+            )
+        rubric_key, rubric = candidates[0]
+        referenced_rubric_keys.add(rubric_key)
         if rubric["status"] != "eligible_for_external_review":
             raise ValueError("Human rubric must be eligible_for_external_review")
         contract = manifest_contracts[task_key]
@@ -143,15 +143,7 @@ def _validate_rubric_bindings(
             raise ValueError("Every human-rubric task requires a review protocol binding")
     if set(bindings_by_task) != human_task_keys:
         raise ValueError("Review protocol bindings must match human-rubric tasks exactly")
-    if any(
-        (rubric_id, revision) not in {
-            (bp["scoring_contract"].get("rubric_ref"), rubric["revision"])
-            for bp in blueprints
-            if bp["scoring_contract"]["kind"] == "human_rubric"
-            for rubric in rubrics
-        }
-        for rubric_id, revision in rubric_map
-    ):
+    if referenced_rubric_keys != set(rubric_map):
         raise ValueError("Evaluation bundle contains an unreferenced rubric")
     return blueprint_map, rubric_map
 
