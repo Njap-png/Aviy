@@ -6,9 +6,9 @@ import pytest
 
 from aviy.evaluation.benchmarks import BenchmarkCase, BenchmarkSuite, run_benchmark
 from aviy.evaluation.statistics import (
+    _holm_adjust,
     analyze_regression,
     validate_statistical_report,
-    _holm_adjust,
 )
 
 
@@ -81,7 +81,7 @@ def test_analysis_rejects_incompatible_case_sets_and_insufficient_floors() -> No
         lambda prompt: "expected",
         require_all_dimensions=False, repeatability_runs=2,
     )
-    with pytest.raises(ValueError, match="paired case IDs"):
+    with pytest.raises(ValueError, match="compatible benchmark contracts"):
         analyze_regression(
             baseline, too_small, minimum_cases=2, minimum_dimension_cases=2,
             bootstrap_resamples=100, permutations=100,
