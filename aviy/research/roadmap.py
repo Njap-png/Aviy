@@ -10,7 +10,7 @@ import json
 import math
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from aviy.evaluation.capability import validate_capability_report
 from aviy.evaluation.operator_trust import load_operator_trust_roots
@@ -19,6 +19,7 @@ from aviy.evaluation.trusted_evidence import (
     verify_evaluation_evidence,
     verify_training_evidence,
 )
+from aviy.training.authorization import TrainingApprovalHandle, TrainingApprovalScope
 
 GAP_REGISTER_FORMAT = "aviy-capability-gap-register-v1"
 RESEARCH_PROGRAM_FORMAT = "aviy-research-program-set-v1"
@@ -102,8 +103,8 @@ def _execution_verified(
         if not isinstance(value, (str, Path)) or not str(value).strip():
             raise PermissionError(f"Evidence-verification path {key} is invalid")
     roots = load_operator_trust_roots(
-        context["trust_roots_path"],
-        repository_root=context["repository_root"],
+        cast(str | Path, context["trust_roots_path"]),
+        repository_root=cast(str | Path, context["repository_root"]),
     )
     contract = _object(report.get("contract"), "capability report contract")
     model = _object(contract.get("model"), "model provenance")
@@ -118,13 +119,13 @@ def _execution_verified(
         },
     }
     training = verify_training_evidence(
-        context["training_evidence_path"],
+        cast(str | Path, context["training_evidence_path"]),
         trust_roots=roots,
         artifact=artifact,
-        training_approval=context["training_approval"],
-        training_scope=context["training_scope"],
-        tokenizer_approval=context["tokenizer_approval"],
-        tokenizer_scope=context["tokenizer_scope"],
+        training_approval=cast(TrainingApprovalHandle, context["training_approval"]),
+        training_scope=cast(TrainingApprovalScope, context["training_scope"]),
+        tokenizer_approval=cast(TrainingApprovalHandle, context["tokenizer_approval"]),
+        tokenizer_scope=cast(TrainingApprovalScope, context["tokenizer_scope"]),
     )
     outputs = results.get("outputs")
     if not isinstance(outputs, list):
@@ -134,7 +135,7 @@ def _execution_verified(
         item = _object(output, "benchmark case output")
         case_ids.append(_text(item.get("case_id"), "benchmark case id"))
     evaluation = verify_evaluation_evidence(
-        context["evaluation_evidence_path"],
+        cast(str | Path, context["evaluation_evidence_path"]),
         trust_roots=roots,
         suite_content_sha256=_text(
             dataset.get("suite_content_sha256"), "suite content fingerprint"
