@@ -102,7 +102,9 @@ def _cross_bind_reports(
         row = _object(row_value, f"measurement cases[{index}]")
         output = _object(output_value, f"capability outputs[{index}]")
         if row["outcome"] != "scored" or not isinstance(row["score"], bool):
-            raise PermissionError("Batch 7 compatibility requires every case to have a deterministic score")
+            raise PermissionError(
+                "Batch 7 compatibility requires a deterministic score for every case"
+            )
         if (
             row["case_id"] != manifest_case["case_id"]
             or output.get("case_id") != row["case_id"]
@@ -110,7 +112,10 @@ def _cross_bind_reports(
             or output.get("score") is not row["score"]
         ):
             raise PermissionError("Batch 7 outputs do not match ordered Batch 8 case outcomes")
-        case_scorer = _object(row.get("scorer_contract"), f"measurement cases[{index}].scorer_contract")
+        case_scorer = _object(
+            row.get("scorer_contract"),
+            f"measurement cases[{index}].scorer_contract",
+        )
         if (
             case_scorer.get("kind") != "deterministic"
             or case_scorer.get("id") != scorer.get("id")
@@ -195,7 +200,7 @@ def create_measurement_admission(
             "Eligible for external review is not approval or admission.",
             "This adapter does not authorize benchmark execution or model inference.",
             "Batch 7 must independently validate and reverify its capability report.",
-            "The adapter supports only fully scored deterministic cases representable by the Batch 7 v2 report.",
+            "Only fully scored deterministic cases fit the Batch 7 v2 report.",
         ],
         "batch7_handoff": "existing_capability_report_with_independent_reverification_required",
     }
@@ -238,7 +243,9 @@ def validate_measurement_admission(admission: dict[str, Any]) -> None:
             raise ValueError("HOLD admission cannot claim verified evidence")
     else:
         _digest(capability_digest, "capability report fingerprint")
-        if admission["batch7_handoff"] != "existing_capability_report_with_independent_reverification_required":
+        if admission["batch7_handoff"] != (
+            "existing_capability_report_with_independent_reverification_required"
+        ):
             raise ValueError("Eligible admission handoff is invalid")
         if admission["blockers"] != []:
             raise ValueError("Eligible admission cannot contain blockers")
