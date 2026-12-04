@@ -178,12 +178,12 @@ def test_write_report_atomically_refuses_overwrite_and_serializes_stably(
         _write_report_atomically(report, destination)
 
 
-
 def test_benchmark_command_rejects_repository_output_before_authority_setup(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import aviy.evaluation.operator_benchmark as operator_benchmark
     import typer
+
+    from aviy.evaluation import operator_benchmark
 
     repository = tmp_path / "repo"
     repository.mkdir()
