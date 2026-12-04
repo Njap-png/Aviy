@@ -1,8 +1,11 @@
 # Phase 30 — capability research and evaluation protocol
 
-**Status:** research protocol draft  
-**Protocol version:** 1  
-**Language scope:** English only  
+**Status:** research protocol draft
+
+**Protocol version:** 1
+
+**Language scope:** English only
+
 **Evidence status:** no real Aviy capability measurements are established by this document
 
 ## 1. Purpose and non-claims
