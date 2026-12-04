@@ -8,14 +8,12 @@ authorization. This module performs no I/O, model loading, or inference.
 from __future__ import annotations
 
 import hashlib
-import math
 import re
 from datetime import datetime
 from typing import Any
 
 from aviy.evaluation.scoring import get_scorer_contract
 from aviy.evaluation.task_blueprint import (
-    TASK_BLUEPRINT_STATUSES,
     canonical_json,
     validate_task_blueprint,
 )
