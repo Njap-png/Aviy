@@ -79,7 +79,7 @@ def _validate_json_value(value: object, field: str = "value") -> None:
     if isinstance(value, dict):
         for key, item in value.items():
             if not isinstance(key, str):
-                raise ValueError(f"{field} object keys must be strings")
+                raise TypeError(f"{field} object keys must be strings")
             _validate_json_value(item, f"{field}.{key}")
         return
     raise ValueError(f"{field} contains a value that is not valid JSON")
@@ -143,7 +143,7 @@ def _validate_timestamp(value: object, field: str) -> datetime:
     if _UTC_TIMESTAMP_PATTERN.fullmatch(timestamp) is None:
         raise ValueError(f"{field} must be a UTC RFC 3339 timestamp ending in Z")
     try:
-        return datetime.fromisoformat(timestamp[:-1] + "+00:00")
+        return datetime.fromisoformat(timestamp)
     except ValueError as exc:
         raise ValueError(f"{field} is not a valid UTC timestamp") from exc
 
