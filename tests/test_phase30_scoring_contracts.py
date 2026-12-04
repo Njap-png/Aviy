@@ -92,12 +92,22 @@ def test_result_validator_rejects_tampering_duplicate_ids_and_nonfinite_values()
         require_all_dimensions=False, repeatability_runs=2,
     )
     tampered = copy.deepcopy(report)
-    tampered["outputs"][0]["prediction"] = "changed"
+    tampered_outputs = tampered["outputs"]
+    assert isinstance(tampered_outputs, list)
+    first_tampered_output = tampered_outputs[0]
+    assert isinstance(first_tampered_output, dict)
+    first_tampered_output["prediction"] = "changed"
     with pytest.raises(ValueError, match="fingerprint"):
         validate_benchmark_result(tampered)
 
     duplicate = copy.deepcopy(report)
-    duplicate["outputs"][1]["case_id"] = duplicate["outputs"][0]["case_id"]
+    duplicate_outputs = duplicate["outputs"]
+    assert isinstance(duplicate_outputs, list)
+    first_duplicate_output = duplicate_outputs[0]
+    second_duplicate_output = duplicate_outputs[1]
+    assert isinstance(first_duplicate_output, dict)
+    assert isinstance(second_duplicate_output, dict)
+    second_duplicate_output["case_id"] = first_duplicate_output["case_id"]
     with pytest.raises(ValueError, match="unique"):
         validate_benchmark_result(duplicate)
 
