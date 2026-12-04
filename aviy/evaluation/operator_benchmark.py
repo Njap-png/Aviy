@@ -257,6 +257,8 @@ def _make_live_authority(
 
 
 def _write_report_atomically(report: dict[str, object], destination: Path) -> None:
+    if any(_is_link_component(part) for part in (destination, *destination.parents)):
+        raise PermissionError("Benchmark report symlink or reparse-point path rejected")
     if destination.exists() or _is_link_component(destination):
         raise FileExistsError("Benchmark report destination already exists")
     if not destination.parent.is_dir():
@@ -314,6 +316,8 @@ def benchmark_command(
         if not artifact_path.is_dir() or _inside(artifact_path, root):
             raise PermissionError("Inference artifact must be a directory outside the repository")
         destination = output.expanduser().absolute()
+        if any(_is_link_component(part) for part in (destination, *destination.parents)):
+            raise PermissionError("Benchmark report symlink or reparse-point path rejected")
         if _inside(destination.resolve().parent, root):
             raise PermissionError("Benchmark reports must be written outside the repository")
         if destination.exists() or destination.is_symlink():
