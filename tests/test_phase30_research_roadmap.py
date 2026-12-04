@@ -61,6 +61,7 @@ def _allow_fixture_validation(monkeypatch: pytest.MonkeyPatch) -> None:
     # The builder receives explicitly synthetic fixtures only in these unit tests.
     monkeypatch.setattr(roadmap, "validate_capability_report", lambda report: None)
     monkeypatch.setattr(roadmap, "validate_statistical_report", lambda *args: None)
+    monkeypatch.setattr(roadmap, "_execution_verified", lambda report, context: None)
 
 
 def _proposal() -> dict[str, object]:
