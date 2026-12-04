@@ -138,7 +138,7 @@ def validate_rubric(rubric: dict[str, Any]) -> None:
             anchor = _object(anchor, {"score", "description"}, "criterion anchor")
             score = anchor["score"]
             if isinstance(score, bool) or not isinstance(score, int):
-                raise ValueError("anchor score must be an integer")
+                raise TypeError("anchor score must be an integer")
             _text(anchor["description"], "anchor description")
             anchor_scores.append(score)
         if anchor_scores != list(range(minimum, maximum + 1)):
@@ -389,7 +389,7 @@ def validate_adjudication(
         seen.add(criterion_id)
         score = rating["score"]
         if isinstance(score, bool) or not isinstance(score, int):
-            raise ValueError("adjudicated score must be an integer")
+            raise TypeError("adjudicated score must be an integer")
     if rubric is not None:
         validate_rubric(rubric)
         if (adjudication["rubric_id"] != rubric["rubric_id"]
