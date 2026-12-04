@@ -143,6 +143,12 @@ def _validate_rubric_bindings(
             raise ValueError("Every human-rubric task requires a review protocol binding")
     if set(bindings_by_task) != human_task_keys:
         raise ValueError("Review protocol bindings must match human-rubric tasks exactly")
+    referenced_protocol_keys = {
+        (item["protocol_id"], item["protocol_revision"])
+        for item in bindings_by_task.values()
+    }
+    if referenced_protocol_keys != set(protocol_map):
+        raise ValueError("Evaluation bundle contains an unreferenced review protocol")
     if referenced_rubric_keys != set(rubric_map):
         raise ValueError("Evaluation bundle contains an unreferenced rubric")
     return blueprint_map, rubric_map
@@ -154,10 +160,12 @@ def _validate_review_history(
     rubric_map: dict[tuple[str, int], dict[str, Any]],
     review_records: list[dict[str, Any]],
     adjudications: list[dict[str, Any]],
+    minimum_reviewers_by_task: dict[tuple[str, int], int],
 ) -> None:
     cases = {item["case_id"]: item for item in manifest["cases"]}
     record_map: dict[str, dict[str, Any]] = {}
     reviewer_assignments: set[tuple[str, str]] = set()
+    reviewer_identity_assignments: set[tuple[str, str]] = set()
     for record in review_records:
         record_id = record.get("record_id") if isinstance(record, dict) else None
         if not isinstance(record_id, str) or not record_id:
@@ -181,9 +189,11 @@ def _validate_review_history(
         ):
             raise ValueError("Review record is not bound to its exact manifest task and case")
         assignment = (record["case_id"], record["reviewer_pseudonym_ref"])
-        if assignment in reviewer_assignments:
+        identity_assignment = (record["case_id"], record["reviewer_identity_evidence_ref"])
+        if assignment in reviewer_assignments or identity_assignment in reviewer_identity_assignments:
             raise ValueError("A reviewer cannot submit duplicate records for one case")
         reviewer_assignments.add(assignment)
+        reviewer_identity_assignments.add(identity_assignment)
         record_map[record_id] = record
 
     adjudication_ids: set[str] = set()
@@ -225,8 +235,18 @@ def _validate_review_history(
         ):
             raise ValueError("Adjudication references reviews from a different task, case, or rubric")
         reviewer_refs = {record["reviewer_pseudonym_ref"] for record in concrete}
-        if len(reviewer_refs) < 2 or adjudication["adjudicator_pseudonym_ref"] in reviewer_refs:
-            raise ValueError("Adjudicator must be distinct from at least two independent reviewers")
+        reviewer_identity_refs = {
+            record["reviewer_identity_evidence_ref"] for record in concrete
+        }
+        minimum = minimum_reviewers_by_task[task_key]
+        if (
+            len(reviewer_refs) < minimum
+            or adjudication["adjudicator_pseudonym_ref"] in reviewer_refs
+            or adjudication["adjudicator_identity_evidence_ref"] in reviewer_identity_refs
+        ):
+            raise ValueError(
+                "Adjudicator must be distinct from the protocol minimum of independent reviewers"
+            )
 
 
 def validate_evaluation_bundle(bundle: dict[str, Any]) -> None:
@@ -260,7 +280,26 @@ def validate_evaluation_bundle(bundle: dict[str, Any]) -> None:
     blueprint_map, rubric_map = _validate_rubric_bindings(
         manifest, blueprints, rubrics, bindings, protocols
     )
-    _validate_review_history(manifest, blueprint_map, rubric_map, records, adjudications)
+    manifest_task_keys = {
+        (item["task_id"], item["revision"]) for item in manifest["tasks"]
+    }
+    if manifest_task_keys != set(blueprint_map):
+        raise ValueError("Suite manifest and supplied task blueprint collections must match exactly")
+    protocol_map = {
+        (item["protocol_id"], item["revision"]): item for item in protocols
+    }
+    minimum_reviewers_by_task = {
+        task_key: protocol_map[(binding["protocol_id"], binding["protocol_revision"])][
+            "minimum_independent_reviewers"
+        ]
+        for task_key, binding in (
+            ((item["task_id"], item["task_revision"]), item) for item in bindings
+        )
+    }
+    _validate_review_history(
+        manifest, blueprint_map, rubric_map, records, adjudications,
+        minimum_reviewers_by_task,
+    )
 
     report = bundle["measurement_report"]
     admission = bundle["admission"]
