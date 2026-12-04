@@ -169,7 +169,9 @@ def test_human_rubric_is_reference_only_in_this_increment() -> None:
 
     blueprint = create_task_blueprint(fields)
 
-    assert blueprint["scoring_contract"]["kind"] == "human_rubric"
+    scoring_contract = blueprint["scoring_contract"]
+    assert isinstance(scoring_contract, dict)
+    assert scoring_contract["kind"] == "human_rubric"
 
 
 def test_non_finite_values_and_invalid_timestamps_are_rejected() -> None:
