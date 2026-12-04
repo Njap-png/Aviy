@@ -447,6 +447,8 @@ def validate_capability_report(report: dict[str, object]) -> None:
     results = report["results"]
     if not isinstance(contract, dict) or not isinstance(results, dict):
         raise ValueError("Capability report contract and results must be objects")
+    if contract.get("format") != BENCHMARK_CONTRACT_FORMAT:
+        raise ValueError("Capability report run contract format is unsupported")
     if report["synthetic"] is not False or report["claim_type"] != "observed_model_output_not_general_capability_proof":
         raise ValueError("Capability report claim metadata is invalid")
     limitations = report["scoring_limitations"]
