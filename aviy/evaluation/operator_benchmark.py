@@ -331,6 +331,12 @@ def benchmark_command(
         if not destination.parent.is_dir():
             raise FileNotFoundError("Benchmark report parent directory must already exist")
         suite = load_benchmark_suite(suite_path, repository_root=root)
+        from aviy.evaluation.scoring import get_scorer_contract
+
+        get_scorer_contract(
+            scorer_id, scorer_version, unit=scorer_unit,
+            absolute_tolerance=scorer_absolute_tolerance,
+        )
         training_scope = load_approval_scope(
             training_scope_path, expected_stage="base_pretraining",
             repository_root=root,
