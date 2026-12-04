@@ -175,3 +175,43 @@ def test_write_report_atomically_refuses_overwrite_and_serializes_stably(
     assert json.loads(destination.read_text(encoding="utf-8")) == report
     with pytest.raises(FileExistsError):
         _write_report_atomically(report, destination)
+
+
+
+def test_benchmark_command_rejects_repository_output_before_authority_setup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import aviy.evaluation.operator_benchmark as operator_benchmark
+    import typer
+
+    repository = tmp_path / "repo"
+    repository.mkdir()
+    artifact = tmp_path / "artifact"
+    artifact.mkdir()
+
+    def authority_must_not_be_loaded(*args: object, **kwargs: object) -> None:
+        pytest.fail("Live authority must not be loaded for an invalid report destination")
+
+    monkeypatch.setattr(
+        operator_benchmark, "_make_live_authority", authority_must_not_be_loaded
+    )
+    with pytest.raises(typer.Exit):
+        operator_benchmark.benchmark_command(
+            artifact=artifact,
+            suite_path=tmp_path / "suite.json",
+            suite_manifest=tmp_path / "suite-manifest.json",
+            trust_roots=tmp_path / "trust-roots.json",
+            training_evidence=tmp_path / "training-evidence.json",
+            evaluation_evidence=tmp_path / "evaluation-evidence.json",
+            training_approval_id="synthetic-only",
+            tokenizer_approval_id="synthetic-only",
+            training_scope_path=tmp_path / "training-scope.json",
+            tokenizer_scope_path=tmp_path / "tokenizer-scope.json",
+            source_registry=tmp_path / "source-registry.json",
+            corpus_manifest=tmp_path / "corpus-manifest.json",
+            output=repository / "report.json",
+            repository_root=repository,
+            device="cpu",
+            seed=42,
+            repeatability_runs=1,
+        )
