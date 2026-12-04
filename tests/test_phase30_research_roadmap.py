@@ -305,7 +305,7 @@ def test_roadmap_rejects_cycles_unknown_dependencies_and_tampering(
         [report], minimum_score_rates={"mathematics": 0.7}
     )
     proposal = _proposal()
-    proposal["finding_ids"] = [register["findings"][0]["id"]]
+    proposal["finding_ids"] = [_first_finding_id(register)]
     first = dict(proposal)
     first["program_id"] = "first-research-step"
     second = dict(proposal)
