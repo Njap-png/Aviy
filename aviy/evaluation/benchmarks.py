@@ -169,6 +169,8 @@ def run_benchmark(
         "suite_sha256": suite_fingerprint, "comparison_context": context, "seed": seed,
         "scorer": scorer.as_dict(), "cases": len(outputs),
         "score_rate": scored / len(outputs),
+        "accuracy": scored / len(outputs),
+        "accuracy_alias_note": "Deprecated compatibility alias for score_rate; interpret only using the declared scorer contract.",
         "repeatability": sum(bool(item["repeatable"]) for item in outputs) / len(outputs),
         "repeatability_runs": repeatability_runs, "dimensions": dimensions,
         "outputs": outputs,
@@ -186,12 +188,14 @@ def validate_benchmark_result(report: dict[str, object]) -> None:
     """Validate schema, case uniqueness/count, finite metrics, and deterministic hash."""
     required = {
         "format", "suite", "suite_sha256", "comparison_context", "seed", "scorer", "cases", "score_rate",
-        "repeatability", "repeatability_runs", "dimensions", "outputs",
+        "accuracy", "accuracy_alias_note", "repeatability", "repeatability_runs", "dimensions", "outputs",
         "elapsed_seconds", "cases_per_second", "reproducibility_fingerprint",
         "repeatability_note",
     }
     if set(report) != required or report.get("format") != "aviy-benchmark-v2":
         raise ValueError("Benchmark result schema or format is invalid")
+    if report["accuracy_alias_note"] != "Deprecated compatibility alias for score_rate; interpret only using the declared scorer contract.":
+        raise ValueError("Benchmark accuracy compatibility alias metadata is invalid")
     if report["repeatability_note"] != "Agreement across repeated predictor calls; not correctness, reliability, or general capability.":
         raise ValueError("Benchmark repeatability interpretation is invalid")
     if not isinstance(report["suite"], str) or not report["suite"].strip():
@@ -200,7 +204,7 @@ def validate_benchmark_result(report: dict[str, object]) -> None:
     if not isinstance(suite_digest, str) or len(suite_digest) != 64 or any(char not in "0123456789abcdef" for char in suite_digest):
         raise ValueError("Benchmark suite fingerprint is invalid")
     if not isinstance(report["comparison_context"], dict):
-        raise ValueError("Benchmark comparison context must be an object")
+        raise TypeError("Benchmark comparison context must be an object")
     _canonical(report["comparison_context"])
     if isinstance(report["seed"], bool) or not isinstance(report["seed"], int) or report["seed"] < 0:
         raise ValueError("Benchmark seed is invalid")
@@ -266,7 +270,7 @@ def validate_benchmark_result(report: dict[str, object]) -> None:
         raise ValueError("Scorer contract does not match the registered implementation")
     dimensions = report["dimensions"]
     if not isinstance(dimensions, dict):
-        raise ValueError("Benchmark dimensions must be an object")
+        raise TypeError("Benchmark dimensions must be an object")
     for dimension, metrics in dimensions.items():
         if dimension not in EVALUATION_DIMENSIONS or not isinstance(metrics, dict) or set(metrics) != {"cases", "score_rate", "repeatability"}:
             raise ValueError("Benchmark dimension metrics are invalid")
@@ -277,6 +281,9 @@ def validate_benchmark_result(report: dict[str, object]) -> None:
     output_scores = [bool(item["score"]) for item in outputs]
     output_repeatability = [bool(item["repeatable"]) for item in outputs]
     aggregate_score_rate = _finite_rate(report["score_rate"], "score_rate")
+    accuracy_alias = _finite_rate(report["accuracy"], "accuracy")
+    if accuracy_alias != aggregate_score_rate:
+        raise ValueError("Deprecated accuracy alias does not match score_rate")
     aggregate_repeatability = _finite_rate(report["repeatability"], "repeatability")
     if sum(output_scores) / count != aggregate_score_rate:
         raise ValueError("Benchmark aggregate score rate is inconsistent")
@@ -303,7 +310,7 @@ def validate_benchmark_result(report: dict[str, object]) -> None:
             raise ValueError("Benchmark dimension aggregates are inconsistent")
     deterministic = {key: report[key] for key in (
         "format", "suite", "suite_sha256", "comparison_context", "seed", "scorer", "cases", "score_rate",
-        "repeatability", "repeatability_runs", "dimensions", "outputs",
+        "accuracy", "accuracy_alias_note", "repeatability", "repeatability_runs", "dimensions", "outputs",
     )}
     expected = hashlib.sha256(_canonical(deterministic).encode("utf-8")).hexdigest()
     declared_fingerprint = report["reproducibility_fingerprint"]
@@ -324,6 +331,23 @@ def compare_regression(
     maximum_drop: float = 0.02,
 ) -> dict[str, object]:
     """Compare only reports with identical suite, scorer, seed, and case contracts."""
+    legacy_accuracy_only = (
+        set(baseline) == {"accuracy"} and set(candidate) == {"accuracy"}
+    )
+    if legacy_accuracy_only:
+        old_legacy = _finite_rate(baseline["accuracy"], "baseline accuracy")
+        new_legacy = _finite_rate(candidate["accuracy"], "candidate accuracy")
+        _finite_rate(maximum_drop, "maximum_drop")
+        if minimum_score_rate != 0.0:
+            _finite_rate(minimum_score_rate, "minimum_score_rate")
+        drop_legacy = old_legacy - new_legacy
+        return {
+            "passed": new_legacy >= minimum_score_rate and drop_legacy <= maximum_drop,
+            "baseline_accuracy": old_legacy,
+            "candidate_accuracy": new_legacy,
+            "accuracy_drop": drop_legacy,
+            "compatibility_mode": "legacy_accuracy_only_no_contract_validation",
+        }
     validate_benchmark_result(baseline)
     validate_benchmark_result(candidate)
     for value in (minimum_score_rate, maximum_drop):
