@@ -267,6 +267,7 @@ def test_bundle_binds_manifest_rubric_protocol_reviews_and_adjudication() -> Non
 def test_bundle_rejects_rubric_fingerprint_mismatch() -> None:
     fields = _bundle_fields()
     fields["suite_manifest"]["measurement_contracts"][0]["contract_sha256"] = "f" * 64
+    _rehash(fields["suite_manifest"], "manifest_sha256")
 
     with pytest.raises(ValueError, match="exact rubric revision and fingerprint"):
         create_evaluation_bundle(fields)
