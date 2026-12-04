@@ -1,10 +1,10 @@
 # Phase 30 — evaluation coverage-gap research (increment 2)
 
-**Status:** research leads and measurement-design references only; nothing admitted or approved  
-**Research snapshot:** 2026-12-04  
-**Parent research:** `PHASE30_CAPABILITY_RESEARCH_PROTOCOL.md` v1 and `PHASE30_EVALUATION_RESOURCE_RESEARCH.md`  
-**Language scope:** English-only; non-English subsets are out of scope  
-**Disposition:** all resource leads remain **HOLD**; methodology references do not constitute suite admission
+- **Status:** research leads and measurement-design references only; nothing admitted or approved
+- **Research snapshot:** 2026-12-04
+- **Parent research:** `PHASE30_CAPABILITY_RESEARCH_PROTOCOL.md` v1 and `PHASE30_EVALUATION_RESOURCE_RESEARCH.md`
+- **Language scope:** English-only; non-English subsets are out of scope
+- **Disposition:** all resource leads remain **HOLD**; methodology references do not constitute suite admission
 
 ## 1. Purpose and boundaries
 
