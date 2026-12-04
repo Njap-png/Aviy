@@ -120,13 +120,15 @@ def build_capability_gap_register(
         _text(key, "dimension"): _finite_rate(value, f"threshold for {key}")
         for key, value in minimum_score_rates.items()
     }
-    unmeasured = unmeasured_dimensions or {}
-    if not isinstance(unmeasured, dict):
+    if unmeasured_dimensions is not None and not isinstance(unmeasured_dimensions, dict):
         raise TypeError("unmeasured_dimensions must be an object")
+    unmeasured = dict(unmeasured_dimensions or {})
     blockers = _string_list(
-        infrastructure_blockers or [], "infrastructure_blockers", allow_empty=True
+        [] if infrastructure_blockers is None else infrastructure_blockers,
+        "infrastructure_blockers",
+        allow_empty=True,
     )
-    comparisons = statistical_comparisons or []
+    comparisons = [] if statistical_comparisons is None else statistical_comparisons
     if not isinstance(comparisons, list):
         raise TypeError("statistical_comparisons must be a list")
 
@@ -185,6 +187,10 @@ def build_capability_gap_register(
         scorer = _object(results["scorer"], "scorer contract")
         for dimension, metrics_value in sorted(dimensions.items()):
             if dimension not in thresholds:
+                unmeasured.setdefault(
+                    dimension,
+                    "A benchmark dimension exists, but no operator-declared minimum score threshold was supplied.",
+                )
                 continue
             metrics = _object(metrics_value, f"metrics for {dimension}")
             score = _finite_rate(metrics.get("score_rate"), f"{dimension} score_rate")
@@ -212,6 +218,13 @@ def build_capability_gap_register(
                 "scope_limit": "Finding applies only to this suite, scorer, model artifact, and measured cases.",
             })
             covered_dimensions.add(dimension)
+
+    for dimension in thresholds:
+        if dimension not in covered_dimensions:
+            unmeasured.setdefault(
+                dimension,
+                "No validated capability report measured this dimension.",
+            )
 
     for dimension, reason in sorted(unmeasured.items()):
         dimension_name = _text(dimension, "unmeasured dimension")
@@ -278,12 +291,57 @@ def validate_capability_gap_register(register: dict[str, object]) -> None:
         if identifier in identifiers:
             raise ValueError("Duplicate finding id")
         identifiers.add(identifier)
-        if finding.get("status") not in _STATUSES:
+        status = finding.get("status")
+        if status not in _STATUSES:
             raise ValueError("Finding status is unsupported")
-    blockers = _string_list(register["infrastructure_blockers"], "infrastructure_blockers", allow_empty=True)
-    del blockers
+        if status in {"observed_gap", "no_detected_gap_within_measured_scope"}:
+            expected_fields = {
+                "id", "dimension", "status", "suite", "cases", "score_rate",
+                "minimum_score_rate", "report_sha256", "benchmark_fingerprint",
+                "scorer", "model_fingerprints", "scope_limit",
+            }
+            if set(finding) != expected_fields:
+                raise ValueError("Measured finding schema is invalid")
+            _text(finding["dimension"], "finding dimension")
+            _text(finding["suite"], "finding suite")
+            _text(finding["scope_limit"], "finding scope_limit")
+            if isinstance(finding["cases"], bool) or not isinstance(finding["cases"], int) or finding["cases"] < 1:
+                raise ValueError("Finding case count is invalid")
+            _finite_rate(finding["score_rate"], "finding score_rate")
+            _finite_rate(finding["minimum_score_rate"], "finding minimum_score_rate")
+            for key in ("report_sha256", "benchmark_fingerprint"):
+                if not isinstance(finding[key], str) or not _SHA256.fullmatch(finding[key]):
+                    raise ValueError(f"Finding {key} is invalid")
+            _object(finding["scorer"], "finding scorer")
+            model_hashes = _object(finding["model_fingerprints"], "model fingerprints")
+            if any(
+                not isinstance(value, str) or not _SHA256.fullmatch(value)
+                for value in model_hashes.values()
+            ):
+                raise ValueError("Finding model fingerprints are invalid")
+        elif status == "not_measured":
+            if set(finding) != {"id", "dimension", "status", "reason"}:
+                raise ValueError("Not-measured finding schema is invalid")
+            _text(finding["dimension"], "finding dimension")
+            _text(finding["reason"], "finding reason")
+        else:
+            if set(finding) != {"id", "dimension", "status", "reason"}:
+                raise ValueError("Insufficient-evidence finding schema is invalid")
+            _text(finding["dimension"], "finding dimension")
+            _text(finding["reason"], "finding reason")
+    _string_list(register["infrastructure_blockers"], "infrastructure_blockers", allow_empty=True)
     _string_list(register["capability_report_sha256"], "capability_report_sha256", allow_empty=True)
     _string_list(register["limitations"], "limitations")
+    threshold_policy = _object(register["threshold_policy"], "threshold policy")
+    if set(threshold_policy) != {"minimum_score_rates", "meaning"}:
+        raise ValueError("Threshold policy schema is invalid")
+    _text(threshold_policy["meaning"], "threshold policy meaning")
+    declared_thresholds = _object(threshold_policy["minimum_score_rates"], "minimum score rates")
+    for dimension, value in declared_thresholds.items():
+        _text(dimension, "threshold dimension")
+        _finite_rate(value, f"threshold for {dimension}")
+    if not isinstance(register["statistical_comparisons"], list):
+        raise ValueError("Statistical comparisons must be a list")
     payload = {key: value for key, value in register.items() if key != "register_sha256"}
     if register["register_sha256"] != _digest(payload):
         raise ValueError("Capability gap register fingerprint mismatch")
@@ -297,8 +355,11 @@ def build_research_program_set(
     validate_capability_gap_register(gap_register)
     if not isinstance(proposals, list) or not proposals:
         raise ValueError("At least one research proposal is required")
+    finding_items = gap_register.get("findings")
+    if not isinstance(finding_items, list):
+        raise ValueError("Gap register findings are invalid")
     findings = {
-        str(item["id"]): item for item in gap_register["findings"]
+        str(item["id"]): item for item in finding_items
         if isinstance(item, dict)
     }
     normalized: list[dict[str, object]] = []
@@ -386,11 +447,14 @@ def build_roadmap_proposal(
 ) -> dict[str, object]:
     """Create a deterministic dependency-ordered proposal; never approve or adopt it."""
     validate_research_program_set(program_set, gap_register)
+    program_items = program_set.get("programs")
+    if not isinstance(program_items, list):
+        raise ValueError("Research program list is invalid")
     programs = {
-        str(item["program_id"]): item for item in program_set["programs"]
+        str(item["program_id"]): item for item in program_items
         if isinstance(item, dict)
     }
-    graph = dependencies or {}
+    graph = {} if dependencies is None else dependencies
     if not isinstance(graph, dict) or set(graph) - set(programs):
         raise ValueError("Roadmap dependencies reference unknown programs")
     normalized_graph: dict[str, list[str]] = {}
@@ -421,7 +485,11 @@ def build_roadmap_proposal(
     for program_id in sorted(programs):
         visit(program_id)
 
-    deferred = _string_list(deferred_items or [], "deferred_items", allow_empty=True)
+    deferred = _string_list(
+        [] if deferred_items is None else deferred_items,
+        "deferred_items",
+        allow_empty=True,
+    )
     payload: dict[str, object] = {
         "format": ROADMAP_FORMAT,
         "version": 1,
