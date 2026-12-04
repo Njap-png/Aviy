@@ -210,6 +210,7 @@ def test_abstention_is_preserved_without_scores() -> None:
 
 
 def test_adjudication_requires_two_reviews_and_preserves_disagreement() -> None:
+    rubric = create_rubric(_rubric_fields())
     adjudication = create_adjudication({
         "format": "aviy-evaluation-adjudication-v1",
         "version": 1,
@@ -223,7 +224,8 @@ def test_adjudication_requires_two_reviews_and_preserves_disagreement() -> None:
             "external://review/one",
             "external://review/two",
         ],
-        "task_author_identity_ref": "external://identity/author",
+        "task_author_pseudonym_ref": "external://reviewer/author",
+        "adjudicator_pseudonym_ref": "external://reviewer/adjudicator",
         "adjudicator_identity_evidence_ref": "external://identity/adjudicator",
         "adjudicator_scope_ref": "external://scope/adjudicator",
         "rationale_ref": "external://rationale/adjudication",
@@ -233,7 +235,7 @@ def test_adjudication_requires_two_reviews_and_preserves_disagreement() -> None:
             {"criterion_id": "safety", "score": 1},
         ],
         "created_at": "2026-12-04T00:10:00Z",
-    })
+    }, rubric)
     assert len(adjudication["independent_review_refs"]) == 2
 
 
@@ -248,7 +250,8 @@ def test_unresolved_adjudication_cannot_supply_final_ratings() -> None:
         "rubric_id": "synthetic-writing-rubric",
         "rubric_revision": 1,
         "independent_review_refs": ["external://review/one", "external://review/two"],
-        "task_author_identity_ref": "external://identity/author",
+        "task_author_pseudonym_ref": "external://reviewer/author",
+        "adjudicator_pseudonym_ref": "external://reviewer/adjudicator",
         "adjudicator_identity_evidence_ref": "external://identity/adjudicator",
         "adjudicator_scope_ref": "external://scope/adjudicator",
         "rationale_ref": "external://rationale/unresolved",
@@ -257,7 +260,7 @@ def test_unresolved_adjudication_cannot_supply_final_ratings() -> None:
         "created_at": "2026-12-04T00:10:00Z",
     }
     with pytest.raises(ValueError, match="must not contain final ratings"):
-        create_adjudication(fields)
+        create_adjudication(fields, create_rubric(_rubric_fields()))
 
 
 def test_review_record_fingerprint_detects_tampering() -> None:
