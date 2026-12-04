@@ -91,6 +91,8 @@ def _cross_bind_reports(
         raise PermissionError("Batch 8 report is not bound to the supplied Batch 7 run contract")
     if dataset.get("suite") != manifest.get("suite_id"):
         raise PermissionError("Batch 7 suite identity does not match Batch 8 manifest")
+    if dataset.get("measurement_suite_manifest_sha256") != manifest.get("manifest_sha256"):
+        raise PermissionError("Signed Batch 7 evidence is not bound to the exact Batch 8 manifest")
     if dataset.get("case_count") != len(manifest_cases):
         raise PermissionError("Batch 7 case count does not match Batch 8 manifest")
     if not isinstance(outputs, list) or len(outputs) != len(rows):
