@@ -33,6 +33,20 @@ def _inside(path: Path, root: Path) -> bool:
         return False
 
 
+def _is_link_component(path: Path) -> bool:
+    if path.is_symlink():
+        return True
+    is_junction = getattr(path, "is_junction", None)
+    if callable(is_junction) and is_junction():
+        return True
+    try:
+        attributes = getattr(path.lstat(), "st_file_attributes", 0)
+    except OSError:
+        return False
+    reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+    return bool(attributes & reparse_flag)
+
+
 def _read_external_json(
     path: str | Path, *, repository_root: Path, description: str,
     max_bytes: int = MAX_OPERATOR_DOCUMENT_BYTES,
@@ -40,7 +54,7 @@ def _read_external_json(
     source = Path(path).expanduser()
     if not source.is_absolute():
         raise PermissionError(f"{description} path must be absolute")
-    if any(part.is_symlink() for part in (source, *source.parents)):
+    if any(_is_link_component(part) for part in (source, *source.parents)):
         raise PermissionError(f"{description} symlink path rejected")
     resolved = source.resolve(strict=True)
     if _inside(resolved, repository_root.resolve()):
@@ -162,7 +176,7 @@ def _existing_path_from_env(name: str, default: str | None = None) -> Path:
     path = Path(raw).expanduser().absolute()
     if (
         not path.exists()
-        or any(part.is_symlink() for part in (path, *path.parents))
+        or any(_is_link_component(part) for part in (path, *path.parents))
     ):
         raise PermissionError(f"Required operator setting {name} is unavailable")
     return path.resolve(strict=True)
@@ -185,7 +199,7 @@ def _make_live_authority(
     ):
         if (
             not configured_path.is_absolute()
-            or any(part.is_symlink() for part in (configured_path, *configured_path.parents))
+            or any(_is_link_component(part) for part in (configured_path, *configured_path.parents))
             or not configured_path.is_file()
         ):
             raise PermissionError(f"{description} must be an existing regular file")
@@ -243,7 +257,7 @@ def _make_live_authority(
 
 
 def _write_report_atomically(report: dict[str, object], destination: Path) -> None:
-    if destination.exists() or destination.is_symlink():
+    if destination.exists() or _is_link_component(destination):
         raise FileExistsError("Benchmark report destination already exists")
     if not destination.parent.is_dir():
         raise FileNotFoundError("Benchmark report parent directory must already exist")
