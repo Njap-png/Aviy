@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-import aviy.research.roadmap as roadmap
+from aviy.research import roadmap
 
 _REAL_EXECUTION_VERIFIED = roadmap._execution_verified
 
@@ -65,7 +65,7 @@ def _first_finding_id(register: dict[str, object]) -> str:
         raise AssertionError("Expected at least one finding object")
     identifier = findings[0].get("id")
     if not isinstance(identifier, str):
-        raise AssertionError("Finding identifier must be a string")
+        raise TypeError("Finding identifier must be a string")
     return identifier
 
 
