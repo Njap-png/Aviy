@@ -170,6 +170,31 @@ def test_missing_evidence_is_insufficient_and_unmeasured_is_not_success(
     ]
 
 
+def test_research_programs_must_cover_infrastructure_blockers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _allow_fixture_validation(monkeypatch)
+    register = roadmap.build_capability_gap_register(
+        [], minimum_score_rates={"mathematics": 0.7},
+        infrastructure_blockers=["No verified inference artifact is available."],
+    )
+    findings = register["findings"]
+    assert isinstance(findings, list)
+    blocker = next(
+        item for item in findings
+        if isinstance(item, dict) and item["dimension"] == "infrastructure"
+    )
+    proposal = _proposal()
+    proposal["finding_ids"] = [blocker["id"]]
+    programs = roadmap.build_research_program_set(register, [proposal])
+    roadmap.validate_research_program_set(programs, register)
+
+    uncovered = _proposal()
+    uncovered["finding_ids"] = [_first_finding_id(register)]
+    with pytest.raises(ValueError, match="every observed gap and infrastructure blocker"):
+        roadmap.build_research_program_set(register, [uncovered])
+
+
 def test_rejects_duplicate_reports_and_requires_real_evidence_context(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
