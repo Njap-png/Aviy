@@ -221,7 +221,8 @@ def _inputs(*, synthetic: bool = True, outcome: str = "scored"):
             "manifest_cases": 1,
             "scored_cases": counts["scored"],
             "missing_data_policy": (
-                "All manifest cases retained; only scored outcomes enter metric denominators."
+                "All manifest cases retained; only scored outcomes enter "
+                "deterministic metric denominators."
             ),
         },
         "metrics": metrics,
