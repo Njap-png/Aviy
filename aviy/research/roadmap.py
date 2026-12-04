@@ -1,0 +1,480 @@
+"""Evidence-backed capability-gap registers and unapproved roadmap proposals.
+
+This module is metadata-only. It never runs inference, acquires data, trains models,
+or approves/adopts research plans.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import re
+from typing import Any
+
+from aviy.evaluation.capability import validate_capability_report
+from aviy.evaluation.statistics import validate_statistical_report
+
+GAP_REGISTER_FORMAT = "aviy-capability-gap-register-v1"
+RESEARCH_PROGRAM_FORMAT = "aviy-research-program-set-v1"
+ROADMAP_FORMAT = "aviy-research-roadmap-proposal-v1"
+_STATUSES = {
+    "observed_gap",
+    "no_detected_gap_within_measured_scope",
+    "insufficient_evidence",
+    "not_measured",
+}
+_EFFORT = {"small", "medium", "large", "unknown"}
+_ID = re.compile(r"^[a-z][a-z0-9_-]{1,63}$")
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _canonical(value: object) -> str:
+    return json.dumps(
+        value, sort_keys=True, ensure_ascii=False, separators=(",", ":"),
+        allow_nan=False,
+    )
+
+
+def _digest(value: object) -> str:
+    return hashlib.sha256(_canonical(value).encode("utf-8")).hexdigest()
+
+
+def _object(value: object, field: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise TypeError(f"{field} must be an object")
+    return value
+
+
+def _text(value: object, field: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{field} must be a non-empty string")
+    return value.strip()
+
+
+def _identifier(value: object, field: str) -> str:
+    result = _text(value, field)
+    if not _ID.fullmatch(result):
+        raise ValueError(f"{field} must be a lowercase stable identifier")
+    return result
+
+
+def _string_list(value: object, field: str, *, allow_empty: bool = False) -> list[str]:
+    if not isinstance(value, list) or (not allow_empty and not value):
+        raise ValueError(f"{field} must be a {'possibly empty ' if allow_empty else ''}list")
+    result = [_text(item, field) for item in value]
+    if len(set(result)) != len(result):
+        raise ValueError(f"{field} must not contain duplicates")
+    return result
+
+
+def _finite_rate(value: object, field: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise TypeError(f"{field} must be a finite number")
+    result = float(value)
+    if not math.isfinite(result) or not 0.0 <= result <= 1.0:
+        raise ValueError(f"{field} must be finite and between zero and one")
+    return result
+
+
+def _execution_verified(report: dict[str, object]) -> None:
+    contract = _object(report.get("contract"), "capability report contract")
+    training = _object(contract.get("training_provenance"), "training provenance")
+    evaluation = _object(
+        contract.get("evaluation_dataset_verification"), "evaluation verification"
+    )
+    if (
+        training.get("capability_execution_permitted") is not True
+        or evaluation.get("capability_execution_permitted") is not True
+    ):
+        raise PermissionError(
+            "Capability evidence requires independently verified training and "
+            "evaluation provenance; preflight-only or blocked reports are not evidence"
+        )
+
+
+def _report_identity(report: dict[str, object]) -> str:
+    fingerprint = report.get("report_sha256")
+    if not isinstance(fingerprint, str) or not _SHA256.fullmatch(fingerprint):
+        raise ValueError("Capability report fingerprint is invalid")
+    return fingerprint
+
+
+def build_capability_gap_register(
+    capability_reports: list[dict[str, object]],
+    *,
+    minimum_score_rates: dict[str, float],
+    unmeasured_dimensions: dict[str, str] | None = None,
+    infrastructure_blockers: list[str] | None = None,
+    statistical_comparisons: list[dict[str, object]] | None = None,
+) -> dict[str, object]:
+    """Build a deterministic gap register from validated, independently evidenced runs.
+
+    Thresholds are explicit assessment criteria supplied by the operator; they are
+    not inferred from scores. Missing dimensions remain unmeasured.
+    """
+    if not isinstance(capability_reports, list):
+        raise TypeError("capability_reports must be a list")
+    if not isinstance(minimum_score_rates, dict) or not minimum_score_rates:
+        raise ValueError("minimum_score_rates must be a non-empty object")
+    thresholds = {
+        _text(key, "dimension"): _finite_rate(value, f"threshold for {key}")
+        for key, value in minimum_score_rates.items()
+    }
+    unmeasured = unmeasured_dimensions or {}
+    if not isinstance(unmeasured, dict):
+        raise TypeError("unmeasured_dimensions must be an object")
+    blockers = _string_list(
+        infrastructure_blockers or [], "infrastructure_blockers", allow_empty=True
+    )
+    comparisons = statistical_comparisons or []
+    if not isinstance(comparisons, list):
+        raise TypeError("statistical_comparisons must be a list")
+
+    reports_by_fingerprint: dict[str, dict[str, object]] = {}
+    for report in capability_reports:
+        if not isinstance(report, dict):
+            raise TypeError("Each capability report must be an object")
+        validate_capability_report(report)
+        _execution_verified(report)
+        fingerprint = _report_identity(report)
+        if fingerprint in reports_by_fingerprint:
+            raise ValueError("Duplicate capability report fingerprint")
+        reports_by_fingerprint[fingerprint] = report
+
+    comparison_records: list[dict[str, object]] = []
+    for comparison in comparisons:
+        item = _object(comparison, "statistical comparison")
+        if set(item) != {"baseline", "candidate", "report"}:
+            raise ValueError("Statistical comparison schema is invalid")
+        baseline = _object(item["baseline"], "baseline capability report")
+        candidate = _object(item["candidate"], "candidate capability report")
+        statistical = _object(item["report"], "statistical report")
+        validate_capability_report(baseline)
+        validate_capability_report(candidate)
+        _execution_verified(baseline)
+        _execution_verified(candidate)
+        validate_statistical_report(
+            statistical,
+            _object(baseline.get("results"), "baseline results"),
+            _object(candidate.get("results"), "candidate results"),
+        )
+        baseline_id = _report_identity(baseline)
+        candidate_id = _report_identity(candidate)
+        if baseline_id not in reports_by_fingerprint or candidate_id not in reports_by_fingerprint:
+            raise ValueError("Statistical comparison reports must also be in capability_reports")
+        comparison_records.append({
+            "baseline_report_sha256": baseline_id,
+            "candidate_report_sha256": candidate_id,
+            "statistical_report_sha256": _text(
+                statistical.get("report_sha256"), "statistical report fingerprint"
+            ),
+            "baseline_fingerprint": statistical["baseline_fingerprint"],
+            "candidate_fingerprint": statistical["candidate_fingerprint"],
+            "overall": statistical["overall"],
+            "dimensions": statistical["dimensions"],
+            "interpretation": "Paired statistical evidence only; not causal or general capability proof.",
+        })
+
+    findings: list[dict[str, object]] = []
+    covered_dimensions: set[str] = set()
+    for fingerprint, report in sorted(reports_by_fingerprint.items()):
+        contract = _object(report["contract"], "capability contract")
+        results = _object(report["results"], "benchmark results")
+        dimensions = _object(results["dimensions"], "benchmark dimensions")
+        suite = _text(results["suite"], "benchmark suite")
+        scorer = _object(results["scorer"], "scorer contract")
+        for dimension, metrics_value in sorted(dimensions.items()):
+            if dimension not in thresholds:
+                continue
+            metrics = _object(metrics_value, f"metrics for {dimension}")
+            score = _finite_rate(metrics.get("score_rate"), f"{dimension} score_rate")
+            threshold = thresholds[dimension]
+            status = "observed_gap" if score < threshold else "no_detected_gap_within_measured_scope"
+            gap_id = f"gap-{fingerprint[:12]}-{dimension}"
+            if not _ID.fullmatch(gap_id):
+                gap_id = f"gap-{fingerprint[:12]}-{hashlib.sha256(dimension.encode()).hexdigest()[:8]}"
+            model = _object(contract.get("model"), "model provenance")
+            findings.append({
+                "id": gap_id,
+                "dimension": dimension,
+                "status": status,
+                "suite": suite,
+                "cases": metrics["cases"],
+                "score_rate": score,
+                "minimum_score_rate": threshold,
+                "report_sha256": fingerprint,
+                "benchmark_fingerprint": results["reproducibility_fingerprint"],
+                "scorer": scorer,
+                "model_fingerprints": {
+                    key: model[key] for key in sorted(model)
+                    if key.endswith("_sha256") and isinstance(model[key], str)
+                },
+                "scope_limit": "Finding applies only to this suite, scorer, model artifact, and measured cases.",
+            })
+            covered_dimensions.add(dimension)
+
+    for dimension, reason in sorted(unmeasured.items()):
+        dimension_name = _text(dimension, "unmeasured dimension")
+        reason_text = _text(reason, f"reason for {dimension_name}")
+        if dimension_name in covered_dimensions:
+            raise ValueError(f"Dimension {dimension_name} cannot be both measured and unmeasured")
+        findings.append({
+            "id": f"unmeasured-{hashlib.sha256(dimension_name.encode()).hexdigest()[:16]}",
+            "dimension": dimension_name,
+            "status": "not_measured",
+            "reason": reason_text,
+        })
+
+    if not findings:
+        findings.append({
+            "id": "insufficient-evidence",
+            "dimension": "overall",
+            "status": "insufficient_evidence",
+            "reason": "No independently verified capability benchmark reports were supplied.",
+        })
+
+    payload: dict[str, object] = {
+        "format": GAP_REGISTER_FORMAT,
+        "version": 1,
+        "findings": sorted(findings, key=lambda item: str(item["id"])),
+        "infrastructure_blockers": blockers,
+        "threshold_policy": {
+            "minimum_score_rates": dict(sorted(thresholds.items())),
+            "meaning": "Operator-declared acceptance thresholds; not inferred or universal.",
+        },
+        "capability_report_sha256": sorted(reports_by_fingerprint),
+        "statistical_comparisons": sorted(
+            comparison_records,
+            key=lambda item: str(item["candidate_report_sha256"]),
+        ),
+        "limitations": [
+            "A no-detected-gap finding is limited to the exact measured scope.",
+            "Statistical significance does not establish practical value, causality, or general capability.",
+            "Unmeasured dimensions are not evidence of success or failure.",
+            "Infrastructure blockers are not model-performance findings.",
+        ],
+    }
+    return {**payload, "register_sha256": _digest(payload)}
+
+
+def validate_capability_gap_register(register: dict[str, object]) -> None:
+    """Validate strict schema, identifiers, findings, and canonical content hash."""
+    required = {
+        "format", "version", "findings", "infrastructure_blockers",
+        "threshold_policy", "capability_report_sha256",
+        "statistical_comparisons", "limitations", "register_sha256",
+    }
+    if not isinstance(register, dict) or set(register) != required:
+        raise ValueError("Capability gap register schema is invalid")
+    if register["format"] != GAP_REGISTER_FORMAT or register["version"] != 1:
+        raise ValueError("Capability gap register version is unsupported")
+    findings = register["findings"]
+    if not isinstance(findings, list) or not findings:
+        raise ValueError("Capability gap register findings are invalid")
+    identifiers: set[str] = set()
+    for finding_value in findings:
+        finding = _object(finding_value, "finding")
+        identifier = _identifier(finding.get("id"), "finding id")
+        if identifier in identifiers:
+            raise ValueError("Duplicate finding id")
+        identifiers.add(identifier)
+        if finding.get("status") not in _STATUSES:
+            raise ValueError("Finding status is unsupported")
+    blockers = _string_list(register["infrastructure_blockers"], "infrastructure_blockers", allow_empty=True)
+    del blockers
+    _string_list(register["capability_report_sha256"], "capability_report_sha256", allow_empty=True)
+    _string_list(register["limitations"], "limitations")
+    payload = {key: value for key, value in register.items() if key != "register_sha256"}
+    if register["register_sha256"] != _digest(payload):
+        raise ValueError("Capability gap register fingerprint mismatch")
+
+
+def build_research_program_set(
+    gap_register: dict[str, object],
+    proposals: list[dict[str, object]],
+) -> dict[str, object]:
+    """Bind falsifiable research proposals to exact gap-register finding IDs."""
+    validate_capability_gap_register(gap_register)
+    if not isinstance(proposals, list) or not proposals:
+        raise ValueError("At least one research proposal is required")
+    findings = {
+        str(item["id"]): item for item in gap_register["findings"]
+        if isinstance(item, dict)
+    }
+    normalized: list[dict[str, object]] = []
+    identifiers: set[str] = set()
+    required = {
+        "program_id", "finding_ids", "objective", "hypothesis", "prerequisites",
+        "method", "success_criteria", "failure_criteria", "risk", "effort",
+        "stop_conditions",
+    }
+    for proposal_value in proposals:
+        proposal = _object(proposal_value, "research proposal")
+        if set(proposal) != required:
+            raise ValueError("Research proposal schema is invalid")
+        program_id = _identifier(proposal["program_id"], "program_id")
+        if program_id in identifiers:
+            raise ValueError("Duplicate research program id")
+        identifiers.add(program_id)
+        finding_ids = _string_list(proposal["finding_ids"], "finding_ids")
+        if any(item not in findings for item in finding_ids):
+            raise ValueError("Research proposal references an unknown finding")
+        effort = proposal["effort"]
+        if effort not in _EFFORT:
+            raise ValueError("Research effort category is unsupported")
+        normalized.append({
+            "program_id": program_id,
+            "finding_ids": sorted(finding_ids),
+            "objective": _text(proposal["objective"], "objective"),
+            "hypothesis": _text(proposal["hypothesis"], "hypothesis"),
+            "prerequisites": _string_list(proposal["prerequisites"], "prerequisites", allow_empty=True),
+            "method": _text(proposal["method"], "method"),
+            "success_criteria": _text(proposal["success_criteria"], "success_criteria"),
+            "failure_criteria": _text(proposal["failure_criteria"], "failure_criteria"),
+            "risk": _text(proposal["risk"], "risk"),
+            "effort": effort,
+            "stop_conditions": _string_list(proposal["stop_conditions"], "stop_conditions"),
+            "measured_outcome": None,
+        })
+    payload: dict[str, object] = {
+        "format": RESEARCH_PROGRAM_FORMAT,
+        "version": 1,
+        "gap_register_sha256": gap_register["register_sha256"],
+        "programs": sorted(normalized, key=lambda item: str(item["program_id"])),
+        "approval_status": "unapproved",
+        "adoption_status": "not_adopted",
+    }
+    return {**payload, "program_set_sha256": _digest(payload)}
+
+
+def validate_research_program_set(
+    program_set: dict[str, object],
+    gap_register: dict[str, object],
+) -> None:
+    """Rebuild the program set from its explicit content and source register."""
+    validate_capability_gap_register(gap_register)
+    if not isinstance(program_set, dict):
+        raise TypeError("Research program set must be an object")
+    if program_set.get("gap_register_sha256") != gap_register["register_sha256"]:
+        raise ValueError("Research program set references a stale gap register")
+    programs = program_set.get("programs")
+    if not isinstance(programs, list):
+        raise ValueError("Research program list is invalid")
+    proposals = []
+    for item_value in programs:
+        item = _object(item_value, "research program")
+        proposals.append({
+            key: item[key] for key in (
+                "program_id", "finding_ids", "objective", "hypothesis",
+                "prerequisites", "method", "success_criteria", "failure_criteria",
+                "risk", "effort", "stop_conditions",
+            )
+        })
+        if item.get("measured_outcome") is not None:
+            raise ValueError("Proposals cannot contain measured outcomes")
+    expected = build_research_program_set(gap_register, proposals)
+    if program_set != expected:
+        raise ValueError("Research program set content or fingerprint mismatch")
+
+
+def build_roadmap_proposal(
+    gap_register: dict[str, object],
+    program_set: dict[str, object],
+    *,
+    dependencies: dict[str, list[str]] | None = None,
+    deferred_items: list[str] | None = None,
+) -> dict[str, object]:
+    """Create a deterministic dependency-ordered proposal; never approve or adopt it."""
+    validate_research_program_set(program_set, gap_register)
+    programs = {
+        str(item["program_id"]): item for item in program_set["programs"]
+        if isinstance(item, dict)
+    }
+    graph = dependencies or {}
+    if not isinstance(graph, dict) or set(graph) - set(programs):
+        raise ValueError("Roadmap dependencies reference unknown programs")
+    normalized_graph: dict[str, list[str]] = {}
+    for program_id, required in graph.items():
+        values = _string_list(required, f"dependencies for {program_id}", allow_empty=True)
+        if any(value not in programs for value in values):
+            raise ValueError("Roadmap dependency references an unknown program")
+        if program_id in values:
+            raise ValueError("A research program cannot depend on itself")
+        normalized_graph[program_id] = sorted(values)
+
+    ordered: list[str] = []
+    temporary: set[str] = set()
+    permanent: set[str] = set()
+
+    def visit(program_id: str) -> None:
+        if program_id in permanent:
+            return
+        if program_id in temporary:
+            raise ValueError("Roadmap dependencies contain a cycle")
+        temporary.add(program_id)
+        for dependency in normalized_graph.get(program_id, []):
+            visit(dependency)
+        temporary.remove(program_id)
+        permanent.add(program_id)
+        ordered.append(program_id)
+
+    for program_id in sorted(programs):
+        visit(program_id)
+
+    deferred = _string_list(deferred_items or [], "deferred_items", allow_empty=True)
+    payload: dict[str, object] = {
+        "format": ROADMAP_FORMAT,
+        "version": 1,
+        "gap_register_sha256": gap_register["register_sha256"],
+        "program_set_sha256": program_set["program_set_sha256"],
+        "sequence": [
+            {
+                "position": index + 1,
+                "program_id": program_id,
+                "depends_on": normalized_graph.get(program_id, []),
+                "decision_gate": "external_review_required",
+            }
+            for index, program_id in enumerate(ordered)
+        ],
+        "deferred_items": deferred,
+        "approval_status": "unapproved",
+        "adoption_status": "not_adopted",
+        "limitations": [
+            "This is a proposal, not an approved or adopted roadmap.",
+            "Program hypotheses and success criteria are not measured outcomes.",
+        ],
+    }
+    return {**payload, "roadmap_sha256": _digest(payload)}
+
+
+def validate_roadmap_proposal(
+    roadmap: dict[str, object],
+    gap_register: dict[str, object],
+    program_set: dict[str, object],
+) -> None:
+    """Recompute proposal and reject tampering or stale source fingerprints."""
+    if not isinstance(roadmap, dict):
+        raise TypeError("Roadmap proposal must be an object")
+    if roadmap.get("gap_register_sha256") != gap_register.get("register_sha256"):
+        raise ValueError("Roadmap references a stale gap register")
+    if roadmap.get("program_set_sha256") != program_set.get("program_set_sha256"):
+        raise ValueError("Roadmap references a stale research program set")
+    dependencies: dict[str, list[str]] = {}
+    sequence = roadmap.get("sequence")
+    if not isinstance(sequence, list):
+        raise ValueError("Roadmap sequence is invalid")
+    for item_value in sequence:
+        item = _object(item_value, "roadmap sequence item")
+        if set(item) != {"position", "program_id", "depends_on", "decision_gate"}:
+            raise ValueError("Roadmap sequence item schema is invalid")
+        if item["decision_gate"] != "external_review_required":
+            raise ValueError("Roadmap decision gate is invalid")
+        dependencies[_text(item["program_id"], "program_id")] = _string_list(
+            item["depends_on"], "depends_on", allow_empty=True
+        )
+    expected = build_roadmap_proposal(
+        gap_register, program_set, dependencies=dependencies,
+        deferred_items=roadmap.get("deferred_items"),
+    )
+    if roadmap != expected:
+        raise ValueError("Roadmap proposal content or fingerprint mismatch")
