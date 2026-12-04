@@ -12,7 +12,7 @@ import inspect
 import math
 import re
 from dataclasses import dataclass
-from typing import Callable
+from collections.abc import Callable
 
 from aviy.evaluation.benchmarks import normalize_for_comparison
 
@@ -122,7 +122,10 @@ def get_scorer_contract(
         ):
             raise ValueError("Numeric scorer requires a finite non-negative tolerance")
         function = _numeric_tolerance
-        parameter_text = f"numeric_absolute_tolerance:v1:{unit}:{absolute_tolerance!r}"
+        parameter_text = (
+            f"numeric_absolute_tolerance:v1:{unit}:{absolute_tolerance!r}\\n"
+            + inspect.getsource(_parse_numeric_unit)
+        )
         return ScorerContract(
             scorer_id=scorer_id,
             version=version,
