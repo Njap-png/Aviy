@@ -284,7 +284,10 @@ def test_bundle_rejects_review_record_from_another_case() -> None:
 
 def test_bundle_rejects_adjudication_that_does_not_preserve_source_reviews() -> None:
     fields = _bundle_fields()
-    fields["adjudications"][0]["independent_review_refs"] = ["external://missing-review"]
+    fields["adjudications"][0]["independent_review_refs"] = [
+        "bundle-review-001",
+        "external://missing-review",
+    ]
     _rehash(fields["adjudications"][0], "adjudication_sha256")
 
     with pytest.raises(ValueError, match="preserve and reference included independent reviews"):
