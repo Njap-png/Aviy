@@ -288,8 +288,10 @@ def _validate_case_rows(
             _text(row["output_ref"], f"cases[{index}].output_ref")
         if row["error_category"] is not None:
             _identifier(row["error_category"], f"cases[{index}].error_category")
-        if outcome in {"malformed", "timeout", "execution_error", "missing",
-                       "human_review_pending", "human_review_unresolved"}:
+        if outcome in {
+            "malformed", "timeout", "execution_error", "missing",
+            "human_review_pending", "human_review_unresolved", "excluded_predeclared",
+        }:
             if row["error_category"] is None and outcome not in {
                 "human_review_pending", "human_review_unresolved"
             }:
@@ -321,7 +323,12 @@ def validate_measurement_report(
             f"Measurement report schema is invalid (missing={sorted(_REQUIRED_FIELDS - set(report))}, "
             f"unknown={sorted(set(report) - _REQUIRED_FIELDS)})"
         )
-    if report["format"] != MEASUREMENT_REPORT_FORMAT or report["version"] != MEASUREMENT_REPORT_VERSION:
+    if (
+        report["format"] != MEASUREMENT_REPORT_FORMAT
+        or isinstance(report["version"], bool)
+        or not isinstance(report["version"], int)
+        or report["version"] != MEASUREMENT_REPORT_VERSION
+    ):
         raise ValueError("Unsupported measurement report format or version")
     _identifier(report["run_id"], "run_id")
     _timestamp(report["created_at"], "created_at")
@@ -333,7 +340,12 @@ def validate_measurement_report(
     _digest(report["suite_manifest_sha256"], "suite_manifest_sha256")
     if report["suite_manifest_sha256"] != manifest["manifest_sha256"]:
         raise ValueError("Suite manifest fingerprint mismatch")
-    if report["suite_id"] != manifest["suite_id"] or report["suite_revision"] != manifest["revision"]:
+    if (
+        report["suite_id"] != manifest["suite_id"]
+        or isinstance(report["suite_revision"], bool)
+        or not isinstance(report["suite_revision"], int)
+        or report["suite_revision"] != manifest["revision"]
+    ):
         raise ValueError("Report suite identity does not match manifest")
     _digest(report["run_contract_sha256"], "run_contract_sha256")
     cases, blueprints, contracts = _manifest_indexes(manifest, task_blueprints)
@@ -375,6 +387,21 @@ def validate_measurement_report(
         report["coverage"], frozenset({"by_dimension", "by_stratum"}), "coverage"
     )
     expected_coverage = _expected_coverage(rows)
+    for group_name, label_name in (
+        ("by_dimension", "dimension"), ("by_stratum", "stratum")
+    ):
+        entries = coverage[group_name]
+        if not isinstance(entries, list):
+            raise TypeError(f"coverage.{group_name} must be a list")
+        for index, entry in enumerate(entries):
+            item = _object(
+                entry,
+                frozenset({label_name, "manifest_cases", "scored_cases"}),
+                f"coverage.{group_name}[{index}]",
+            )
+            _text(item[label_name], f"coverage.{group_name}[{index}].{label_name}")
+            _count(item["manifest_cases"], f"coverage.{group_name}[{index}].manifest_cases")
+            _count(item["scored_cases"], f"coverage.{group_name}[{index}].scored_cases")
     if coverage != expected_coverage:
         raise ValueError("Dimension/stratum coverage does not match case outcomes")
     denominator = _object(
@@ -401,6 +428,8 @@ def validate_measurement_report(
     )
     for field, value in review.items():
         _count(value, f"human_review.{field}")
+    if report["synthetic"] and any(review.values()):
+        raise ValueError("Synthetic reports cannot claim completed human review activity")
     if review["completed"] + review["abstained"] + review["invalid"] > review["assigned"]:
         raise ValueError("Human review counts exceed assigned reviews")
     if review["adjudicated"] > review["completed"] or review["unresolved"] > review["assigned"]:
